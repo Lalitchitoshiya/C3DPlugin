@@ -9,6 +9,10 @@
 		<GenerateAssemblyInfo>false</GenerateAssemblyInfo>
 	</PropertyGroup>
 	<ItemGroup>
+		<!-- UseWPF drops System.IO from the implicit usings. -->
+		<Using Include="System.IO" />
+	</ItemGroup>
+	<ItemGroup>
 		<PackageReference Include="AutoCAD.NET" Version="25.1.0" />
 	</ItemGroup>
 	<ItemGroup>
