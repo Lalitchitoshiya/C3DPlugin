@@ -1,8 +1,4 @@
 #nullable disable
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-
 namespace C3DPlugin
 {
     public static class CsvWriter
