@@ -144,20 +144,20 @@ namespace C3DPlugin
             ed.WriteMessage("\n--- END DIAG ---");
         }
 
-        public static void ImportNetwork(Editor ed, string nodesCsv, string pipesCsv)
+        public static OperationResult ImportNetwork(Editor ed, string nodesCsv, string pipesCsv)
         {
             var doc = Application.DocumentManager.MdiActiveDocument;
             if (doc == null)
             {
                 ed.WriteMessage("\nNo active document.");
-                return;
+                return OperationResult.Fail("No active document.");
             }
 
             var civilDoc = CivilApplication.ActiveDocument;
             if (civilDoc == null)
             {
                 ed.WriteMessage("\nNo active Civil 3D document.");
-                return;
+                return OperationResult.Fail("No active Civil 3D document.");
             }
 
             List<WsproNode> nodes;
@@ -176,7 +176,7 @@ namespace C3DPlugin
             catch (Exception ex)
             {
                 ed.WriteMessage("\nFailed to read CSV files: " + ex.Message);
-                return;
+                return OperationResult.Fail("Failed to read CSV files: " + ex.Message);
             }
 
             // Build lookup: (FromNodeId, ToNodeId) → full record for PropertySet data
@@ -194,7 +194,7 @@ namespace C3DPlugin
             if (nodes.Count == 0 || pipes.Count == 0)
             {
                 ed.WriteMessage("\nNo nodes or pipes read from CSV. Check column mappings in WsproModels.cs.");
-                return;
+                return OperationResult.Fail("No nodes or pipes were found in the CSV files. Check that the nodes and pipes files were not swapped.");
             }
 
             ed.WriteMessage($"\nRead {nodes.Count} nodes and {pipes.Count} pipes from WSPro CSVs.");
@@ -211,7 +211,7 @@ namespace C3DPlugin
                 if (!TryGetFirstPartsListId(civilDoc, tr, ed, out ObjectId partsListId))
                 {
                     tr.Commit();
-                    return;
+                    return OperationResult.Fail("No pressure parts list is available in this drawing. See the command line for details.");
                 }
 
                 // Debug help: if nothing matches, we can quickly see what sizes exist.
@@ -224,7 +224,7 @@ namespace C3DPlugin
                     if (!TryCreatePressureNetwork(civilDoc, "WSPro_Import", partsListId, ed, out networkId))
                     {
                         tr.Commit();
-                        return;
+                        return OperationResult.Fail("The pressure network could not be created. See the command line for details.");
                     }
                     isNewNetwork = true; // Fresh import — fittings need to be created
                 }
@@ -232,7 +232,7 @@ namespace C3DPlugin
                 if (networkId.IsNull)
                 {
                     tr.Commit();
-                    return;
+                    return OperationResult.Fail("The pressure network could not be created. See the command line for details.");
                 }
 
                 var nodeDict = nodes
@@ -398,6 +398,24 @@ namespace C3DPlugin
                 }
 
                 tr.Commit();
+
+                var summary = new List<string> { $"Pipes created: {pipeCreated} of {pipes.Count}" };
+                if (isNewNetwork)
+                    summary.Add($"Fittings created: {fittingsCreated}");
+                else
+                    summary.Add("Fittings: existing ones kept");
+                if (fittingsSkipped > 0)
+                    summary.Add($"Fittings skipped: {fittingsSkipped}");
+                if (pipeSkippedMissingNode > 0)
+                    summary.Add($"Pipes skipped, node not found: {pipeSkippedMissingNode}");
+                if (pipeSkippedNoSize > 0)
+                    summary.Add($"Pipes skipped, no matching size in the parts list: {pipeSkippedNoSize}");
+                int pipeFailed = pipes.Count - pipeCreated - pipeSkippedMissingNode - pipeSkippedNoSize;
+                if (pipeFailed > 0)
+                    summary.Add($"Pipes that could not be created: {pipeFailed}");
+
+                string text = string.Join("\n", summary);
+                return pipeCreated > 0 ? OperationResult.Ok(text) : OperationResult.Fail(text);
             }
         }
 

@@ -62,8 +62,24 @@ namespace C3DPlugin
             return 1;
         }
 
+        // Typed commands follow FILEDIA so scripts can answer on the command line.
         [CommandMethod("WSPro", "WSPRO_IMPORT_PRESSURE", CommandFlags.Modal)]
-        public void WsproImportPressure()
+        public void WsproImportPressure() => RunImport(DialogsEnabled);
+
+        [CommandMethod("WSPro", "WSPRO_EXPORT_PRESSURE", CommandFlags.Modal)]
+        public void WsproExportPressure() => RunExport(DialogsEnabled);
+
+        // Ribbon buttons always use dialogs, whatever FILEDIA is set to.
+        [CommandMethod("WSPro", ImportDialogCommand, CommandFlags.Modal)]
+        public void WsproImportPressureDialog() => RunImport(useDialogs: true);
+
+        [CommandMethod("WSPro", ExportDialogCommand, CommandFlags.Modal)]
+        public void WsproExportPressureDialog() => RunExport(useDialogs: true);
+
+        internal const string ImportDialogCommand = "WSPRO_IMPORT_PRESSURE_DLG";
+        internal const string ExportDialogCommand = "WSPRO_EXPORT_PRESSURE_DLG";
+
+        private static void RunImport(bool useDialogs)
         {
             Document doc = AcadApp.DocumentManager.MdiActiveDocument;
             if (doc == null)
@@ -71,15 +87,15 @@ namespace C3DPlugin
 
             Editor ed = doc.Editor;
 
-            var nodesRes = ed.GetFileNameForOpen("\nSelect WSPro Nodes CSV (cssv4.CSV):");
-            if (nodesRes.Status != PromptStatus.OK)
+            string? nodesCsv = PickCsv(ed, "Import step 1 of 2: select the WS Pro NODES CSV", useDialogs);
+            if (nodesCsv == null)
                 return;
 
-            var pipesRes = ed.GetFileNameForOpen("\nSelect WSPro Pipes CSV (PIPES_EXPORT.CSV):");
-            if (pipesRes.Status != PromptStatus.OK)
+            string? pipesCsv = PickCsv(ed, "Import step 2 of 2: select the WS Pro PIPES CSV", useDialogs);
+            if (pipesCsv == null)
                 return;
 
-            WsproImporter.ImportNetwork(ed, nodesRes.StringResult, pipesRes.StringResult);
+            ShowResult("Import", WsproImporter.ImportNetwork(ed, nodesCsv, pipesCsv), useDialogs);
         }
 
         [CommandMethod("WSPro", "WSPRO_DIAG_PRESSURE", CommandFlags.Modal)]
@@ -93,8 +109,7 @@ namespace C3DPlugin
             WsproImporter.DiagnosePressureApi(ed);
         }
 
-        [CommandMethod("WSPro", "WSPRO_EXPORT_PRESSURE", CommandFlags.Modal)]
-        public void WsproExportPressure()
+        private static void RunExport(bool useDialogs)
         {
             Document doc = AcadApp.DocumentManager.MdiActiveDocument;
             if (doc == null)
@@ -102,22 +117,65 @@ namespace C3DPlugin
 
             Editor ed = doc.Editor;
 
-            // Prompt for output folder
-            var folderRes = ed.GetString("\nEnter output folder path (or press Enter for drawing folder): ");
-            if (folderRes.Status != PromptStatus.OK && folderRes.Status != PromptStatus.None)
+            string? outputFolder = PickOutputFolder(doc, ed, useDialogs);
+            if (outputFolder == null)
                 return;
 
-            string outputFolder = folderRes.StringResult;
-            if (string.IsNullOrWhiteSpace(outputFolder))
+            ShowResult("Export", WsproExporter.ExportNetwork(ed, outputFolder), useDialogs);
+        }
+
+        // FILEDIA = 0 means file dialogs are off (scripts), so stay on the command line.
+        private static bool DialogsEnabled =>
+            Convert.ToInt32(AcadApp.GetSystemVariable("FILEDIA")) != 0;
+
+        private static string? PickCsv(Editor ed, string title, bool useDialogs)
+        {
+            const string filter = "CSV files (*.csv)|*.csv|All files (*.*)|*.*";
+            if (useDialogs)
             {
-                // Default to same folder as the drawing
-                string dwgPath = doc.Name;
-                outputFolder = System.IO.Path.GetDirectoryName(dwgPath);
-                if (string.IsNullOrEmpty(outputFolder))
-                    outputFolder = System.IO.Path.GetTempPath();
+                var dialog = new Microsoft.Win32.OpenFileDialog { Title = title, Filter = filter };
+                return dialog.ShowDialog() == true ? dialog.FileName : null;
             }
 
-            WsproExporter.ExportNetwork(ed, outputFolder);
+            var options = new PromptOpenFileOptions("\n" + title)
+            {
+                DialogCaption = title,
+                Filter = filter
+            };
+            var res = ed.GetFileNameForOpen(options);
+            return res.Status == PromptStatus.OK ? res.StringResult : null;
+        }
+
+        private static string? PickOutputFolder(Document doc, Editor ed, bool useDialogs)
+        {
+            // An unsaved drawing has no folder.
+            string? drawingFolder = System.IO.Path.GetDirectoryName(doc.Name);
+
+            if (useDialogs)
+            {
+                var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Export: select the output folder" };
+                if (!string.IsNullOrEmpty(drawingFolder))
+                    dialog.InitialDirectory = drawingFolder;
+                return dialog.ShowDialog() == true ? dialog.FolderName : null;
+            }
+
+            var options = new PromptStringOptions(
+                "\nEnter output folder path (or press Enter for drawing folder): ") { AllowSpaces = true };
+            var res = ed.GetString(options);
+            if (res.Status != PromptStatus.OK && res.Status != PromptStatus.None)
+                return null;
+            if (!string.IsNullOrWhiteSpace(res.StringResult))
+                return res.StringResult;
+            return string.IsNullOrEmpty(drawingFolder) ? System.IO.Path.GetTempPath() : drawingFolder;
+        }
+
+        private static void ShowResult(string operation, OperationResult result, bool useDialogs)
+        {
+            if (!useDialogs)
+                return; // Details are already on the command line.
+
+            string heading = result.Success ? $"{operation} finished." : $"{operation} did not complete.";
+            AcadApp.ShowAlertDialog($"{heading}\n\n{result.Message}");
         }
 
         [CommandMethod("WSPro", "WSPRO_DIAG_PARTS", CommandFlags.Modal)]
