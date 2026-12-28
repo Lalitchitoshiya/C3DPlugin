@@ -15,7 +15,9 @@ CsvWriter.cs ──────── Writes WSPro CSV files
 EpanetWriter.cs ───── Writes EPANET .inp files
 PropertyExtractor.cs ─ Reads pipe properties via reflection (diameter, length, etc.)
 PropertySetManager.cs ─ Creates/reads/writes simulation data on pipes (Properties palette)
-PluginExtension.cs ─── Plugin lifecycle (empty — required by AutoCAD)
+PluginExtension.cs ─── Plugin lifecycle (adds the ribbon tab on load)
+RibbonUi.cs ───────── "WS Pro" ribbon tab with Import / Export buttons
+OperationResult.cs ── Import / export summary shown to the user
 ```
 
 ---
