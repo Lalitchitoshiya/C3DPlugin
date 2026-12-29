@@ -1,20 +1,21 @@
 WS PRO PLUGIN FOR CIVIL 3D 2026
-Version 1.3.0
+Version 1.4.2
 ===============================================================
 
 WHAT IT DOES
 ------------
 This plugin moves pressure pipe networks between Autodesk Civil 3D
-2026 and InfoWorks WS Pro.
+2026 and InfoWorks WS Pro. It also imports EPANET .inp files.
 
 Import   Reads a nodes CSV and a pipes CSV from WS Pro, and draws
-         the network in Civil 3D as real pressure pipes.
+         the network in Civil 3D as real pressure pipes. Can also
+         read the network from an EPANET .inp file.
 
 Export   Writes the Civil 3D pressure network to a CSV for WS Pro
          and an .inp file for EPANET.
 
-It adds a "WS Pro" tab to the Civil 3D ribbon with two buttons:
-Import Network and Export Network.
+It adds a "WS Pro" tab to the Civil 3D ribbon with three buttons:
+Import CSV, Import INP and Export CSV + INP.
 
 
 MAIN FEATURES
@@ -22,7 +23,9 @@ MAIN FEATURES
 - Draws pipes at the correct position, level and diameter.
 - Places elbows, tees and crosses where the parts list has a
   matching part, and connects them to the pipes.
-- Draws pipes that have bends, using the VERTICES column.
+- Draws pipes that have bends.
+- Converts EPANET files between US and metric units to suit the
+  drawing.
 - Stores the WS Pro results on each pipe, such as pressure, velocity
   and surge. You can see them in the Properties palette.
 - Importing again updates the existing pipes. It does not draw them
@@ -39,7 +42,7 @@ REQUIREMENTS
 - Windows, 64-bit
 - Autodesk Civil 3D 2026 (other versions are not supported)
 - A drawing with a pressure parts list that contains your pipe sizes
-- InfoWorks WS Pro, or CSV files exported from it
+- CSV files exported from InfoWorks WS Pro, or an EPANET .inp file
 
 
 KNOWN LIMITS
@@ -53,7 +56,12 @@ KNOWN LIMITS
   drawn. Differences are listed in the summary instead.
 - Reducers are not placed where the pipe size changes on a straight
   line. Add them by hand.
-- The plugin has been tested with metric drawings only.
+- Pumps, valves and demands in an EPANET file are not imported. Keep
+  the original file for analysis.
+- Large EPANET files take time. About 1,000 pipes with many bends took
+  one to two minutes in our tests.
+- WS Pro CSV import has been tested in metric drawings only. EPANET
+  import has been tested in metric and feet drawings.
 
 
 FILES IN THIS PACKAGE

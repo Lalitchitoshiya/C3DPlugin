@@ -21,6 +21,13 @@ namespace C3DPlugin
     {
         private const double NodeTolerance = 0.01; // spatial clustering tolerance
 
+        /// <summary>True for a drawing in feet; Civil 3D drawings are otherwise in metres.</summary>
+        public static bool DrawingInFeet =>
+            CivilApplication.ActiveDocument?.Settings.DrawingSettings.UnitZoneSettings.DrawingUnits ==
+            Autodesk.Civil.Settings.DrawingUnitType.Feet;
+
+        private static double DrawingUnitMm => DrawingInFeet ? 304.8 : 1000;
+
         public class ExportNode
         {
             public string Id;
@@ -118,7 +125,7 @@ namespace C3DPlugin
             var nodes = new List<ExportNode>();
             var claims = new List<NodeClaim>();
             var fittingNodes = new Dictionary<ObjectId, int>();
-            var orphanNodes = new Dictionary<int, Point3d>();
+            var orphanNodes = new Dictionary<int, (Point3d At, string SeparateId)>();
 
             int AddNode(Point3d p)
             {
@@ -143,17 +150,19 @@ namespace C3DPlugin
             fittingCount = drawnPipes.SelectMany(p => new[] { p.StartFittingId, p.EndFittingId }).Where(id => !id.IsNull).Distinct().Count();
             ed.WriteMessage($"\nFound {rawPipes.Count} pipes, {fittingCount} connected fittings.");
 
-            int NodeAt(ObjectId fittingId, Point3d pipeEnd)
+            int NodeAt(ObjectId fittingId, Point3d pipeEnd, string separateId)
             {
                 if (!fittingId.IsNull && fittingNodes.TryGetValue(fittingId, out int node))
                     return node;
                 foreach (var kvp in orphanNodes)
                 {
-                    if (Distance2D(pipeEnd, kvp.Value) < NodeTolerance)
+                    var other = kvp.Value.SeparateId;
+                    if (Distance2D(pipeEnd, kvp.Value.At) < NodeTolerance &&
+                        (separateId == "" || other == "" || separateId == other))
                         return kvp.Key;
                 }
                 int added = AddNode(pipeEnd);
-                orphanNodes[added] = pipeEnd;
+                orphanNodes[added] = (pipeEnd, separateId);
                 return added;
             }
 
@@ -161,7 +170,8 @@ namespace C3DPlugin
             for (int i = 0; i < rawPipes.Count; i++)
             {
                 var pipe = rawPipes[i];
-                var end = (Us: NodeAt(pipe.StartFittingId, pipe.StartPoint), Ds: NodeAt(pipe.EndFittingId, pipe.EndPoint));
+                var end = (Us: NodeAt(pipe.StartFittingId, pipe.StartPoint, NetworkFile.IsSeparate(records[i].UsNodeType) ? storedEnds[i].Us : ""),
+                           Ds: NodeAt(pipe.EndFittingId, pipe.EndPoint, NetworkFile.IsSeparate(records[i].DsNodeType) ? storedEnds[i].Ds : ""));
                 ends.Add(end);
                 claims[end.Us].StoredIds.Add(storedEnds[i].Us);
                 claims[end.Ds].StoredIds.Add(storedEnds[i].Ds);
@@ -176,6 +186,7 @@ namespace C3DPlugin
             var nodeById = exportNodes.ToDictionary(n => n.Id);
 
             var suffixes = new HashSet<string>();
+            double unitsPerMm = 1 / DrawingUnitMm;
             for (int i = 0; i < records.Count; i++)
             {
                 var pipe = rawPipes[i];
@@ -195,8 +206,8 @@ namespace C3DPlugin
                 record.Length = PipeLengthRule.Choose(record.StoredLength, record.DrawnLengthAtImport, pipe.Length);
                 record.Material = pipe.Material;
                 record.Vertices = PipeRoute.Write(record.Bends.Prepend(new XY(us.X, us.Y)).Append(new XY(ds.X, ds.Y)));
-                record.UsIl = WsproCsvRecord.Fmt(us.Z - (pipe.DiameterMm / 2000.0));
-                record.DsIl = WsproCsvRecord.Fmt(ds.Z - (pipe.DiameterMm / 2000.0));
+                record.UsIl = WsproCsvRecord.Fmt(us.Z - pipe.DiameterMm / 2 * unitsPerMm);
+                record.DsIl = WsproCsvRecord.Fmt(ds.Z - pipe.DiameterMm / 2 * unitsPerMm);
 
                 // WS Pro identifies a pipe by From node + To node + this suffix, so "1" is right
                 // unless another pipe joins the same two nodes.
@@ -231,6 +242,7 @@ namespace C3DPlugin
         private static List<RawPipe> ReadPipes(DBObject network, Transaction tr, Editor ed, out int unreadable)
         {
             unreadable = 0;
+            double unitMm = DrawingUnitMm;
             var pipes = new List<RawPipe>();
 
             // Try multiple known property/method names for pipe IDs
@@ -289,7 +301,7 @@ namespace C3DPlugin
                         EndPoint = endPt,
                         StartFittingId = startFitId,
                         EndFittingId = endFitId,
-                        DiameterMm = DiameterRule.ToMm(nominal, dia),
+                        DiameterMm = DiameterRule.ToMm(nominal, dia, unitMm),
                         CurvePoints = GetCurvePoints(pipeObj, startPt, endPt),
                         Length = finalLen,
                         Material = material

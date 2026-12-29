@@ -76,12 +76,16 @@ namespace C3DPlugin
         {
             var source = new RibbonPanelSource { Title = "Pressure Network" };
             source.Items.Add(BuildButton(
-                "Import\nNetwork", MyCommands.ImportDialogCommand,
-                "Import a WS Pro network into this drawing from a nodes CSV and a pipes CSV.",
+                "Import\nCSV", MyCommands.ImportDialogCommand,
+                "Select two CSV files from WS Pro: nodes, then pipes. Includes simulation results.",
                 Colors.SeaGreen, pointsDown: true));
             source.Items.Add(BuildButton(
-                "Export\nNetwork", MyCommands.ExportDialogCommand,
-                "Export this drawing's pressure network to a WS Pro CSV and an EPANET .inp file.",
+                "Import\nINP", MyCommands.ImportEpanetDialogCommand,
+                "Select one EPANET .inp file. It has the network only, without simulation results.",
+                Colors.DarkOrange, pointsDown: true));
+            source.Items.Add(BuildButton(
+                "Export\nCSV + INP", MyCommands.ExportDialogCommand,
+                "Writes two files from this drawing's pressure network: a CSV for WS Pro and an .inp for EPANET.",
                 Colors.DodgerBlue, pointsDown: false));
 
             var tab = new RibbonTab { Id = TabId, Title = "WS Pro" };

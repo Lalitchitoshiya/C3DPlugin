@@ -146,6 +146,59 @@ namespace C3DPlugin
 
         public static OperationResult ImportNetwork(Editor ed, string nodesCsv, string pipesCsv, ObjectId networkId)
         {
+            var file = new NetworkFile();
+            try
+            {
+                file.Nodes = WsproCsvReader.ReadNodes(nodesCsv);
+                file.Pipes = WsproCsvReader.ReadPipes(pipesCsv);
+
+                // Also read full 30-column records for PropertySet population
+                try { file.Records = WsproCsvReader.ReadFullRecords(pipesCsv); }
+                catch { /* Non-critical: PropertySets just won't be populated */ }
+            }
+            catch (Exception ex)
+            {
+                ed.WriteMessage("\nFailed to read CSV files: " + ex.Message);
+                return OperationResult.Fail("Failed to read CSV files: " + ex.Message);
+            }
+
+            if (file.Nodes.Count == 0 || file.Pipes.Count == 0)
+            {
+                ed.WriteMessage("\nNo nodes or pipes read from CSV. Check column mappings in WsproModels.cs.");
+                return OperationResult.Fail("No nodes or pipes were found in the CSV files. Check that the nodes and pipes files were not swapped.");
+            }
+
+            // Both readers skip the same rows, so row i of one is row i of the other.
+            if (file.Records != null && file.Records.Count != file.Pipes.Count)
+                file.Records = null;
+
+            return ImportNetwork(ed, file, networkId);
+        }
+
+        /// <summary>Pipe sizes in the file that the parts list does not have, such as "203 mm / 8 in (20 pipes)".</summary>
+        public static List<string> FindMissingSizes(Editor ed, NetworkFile file, ObjectId networkId)
+        {
+            var missing = new List<string>();
+            var doc = Application.DocumentManager.MdiActiveDocument;
+            using var tr = doc.TransactionManager.StartTransaction();
+            ObjectId partsListId = ObjectId.Null;
+            if (!networkId.IsNull && tr.GetObject(networkId, OpenMode.ForRead) is PressurePipeNetwork chosen)
+                partsListId = chosen.PartsListId;
+            if ((!partsListId.IsNull || TryGetFirstPartsListId(CivilApplication.ActiveDocument, tr, ed, out partsListId)) &&
+                TryOpenPressurePartList(partsListId, tr, out var partsList))
+            {
+                var parts = GetPressurePipeParts(partsList, tr).ToList();
+                foreach (var size in file.Pipes.Where(p => p.DiameterMm > 0).GroupBy(p => Math.Round(p.DiameterMm)).OrderBy(g => g.Key))
+                    if (!TryFindPipePartSize(parts, size.First().DiameterMm, "", false, out _, out _))
+                        missing.Add($"{size.Key:0} mm / {size.Key / 25.4:0.#} in ({size.Count()} pipes)");
+            }
+            tr.Commit();
+            return missing;
+        }
+
+        /// <summary>Draws the network, or updates it if it is already drawn.</summary>
+        public static OperationResult ImportNetwork(Editor ed, NetworkFile file, ObjectId networkId)
+        {
             var doc = Application.DocumentManager.MdiActiveDocument;
             if (doc == null)
             {
@@ -160,36 +213,11 @@ namespace C3DPlugin
                 return OperationResult.Fail("No active Civil 3D document.");
             }
 
-            List<WsproNode> nodes;
-            List<WsproPipe> pipes;
-            List<WsproCsvRecord> fullRecords = null;
-
-            try
-            {
-                nodes = WsproCsvReader.ReadNodes(nodesCsv);
-                pipes = WsproCsvReader.ReadPipes(pipesCsv);
-
-                // Also read full 30-column records for PropertySet population
-                try { fullRecords = WsproCsvReader.ReadFullRecords(pipesCsv); }
-                catch { /* Non-critical: PropertySets just won't be populated */ }
-            }
-            catch (Exception ex)
-            {
-                ed.WriteMessage("\nFailed to read CSV files: " + ex.Message);
-                return OperationResult.Fail("Failed to read CSV files: " + ex.Message);
-            }
-
-            if (nodes.Count == 0 || pipes.Count == 0)
-            {
-                ed.WriteMessage("\nNo nodes or pipes read from CSV. Check column mappings in WsproModels.cs.");
-                return OperationResult.Fail("No nodes or pipes were found in the CSV files. Check that the nodes and pipes files were not swapped.");
-            }
-
-            ed.WriteMessage($"\nRead {nodes.Count} nodes and {pipes.Count} pipes from WSPro CSVs.");
-
-            // Both readers skip the same rows, so row i of one is row i of the other.
-            if (fullRecords != null && fullRecords.Count != pipes.Count)
-                fullRecords = null;
+            file.MarkSharedPositions();
+            var nodes = file.Nodes;
+            var pipes = file.Pipes;
+            var fullRecords = file.Records;
+            ed.WriteMessage($"\nRead {nodes.Count} nodes and {pipes.Count} pipes.");
 
             // Filled inside the transaction, used again once it has been committed.
             ObjectId propSetDefId = ObjectId.Null;
@@ -221,9 +249,9 @@ namespace C3DPlugin
                 if (isNewNetwork)
                 {
                     var names = NetworkReader.GetNetworks(tr).Select(n => n.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                    string networkName = "WSPro_Import";
+                    string networkName = file.NetworkName;
                     for (int n = 2; names.Contains(networkName); n++)
-                        networkName = $"WSPro_Import_{n}";
+                        networkName = $"{file.NetworkName}_{n}";
                     if (!TryCreatePressureNetwork(civilDoc, networkName, partsListId, ed, out networkId))
                     {
                         tr.Commit();
@@ -246,6 +274,7 @@ namespace C3DPlugin
 
                 int pipeCreated = 0;
                 int pipeSkippedNoSize = 0;
+                int nearestSizeUsed = 0;
                 int pipeSkippedMissingNode = 0;
                 var noSizeDiameters = new HashSet<double>();
                 int pipeUpdated = 0;
@@ -294,8 +323,12 @@ namespace C3DPlugin
                     joint.Pipes.Add((pipeId, atStart));
                 }
 
+                using var progress = new Autodesk.AutoCAD.Runtime.ProgressMeter();
+                progress.Start("Drawing pipes");
+                progress.SetLimit(pipes.Count);
                 for (int i = 0; i < pipes.Count; i++)
                 {
+                    progress.MeterProgress();
                     var pipe = pipes[i];
                     var match = matches[i];
                     var csvRecord = fullRecords?[i];
@@ -340,6 +373,9 @@ namespace C3DPlugin
                             bends.Any(b => PipeRoute.DistanceToPath(b, drawnRoute) > NodeIdAssigner.SameNodeDistance))
                             positionDiffers++;
 
+                        if (csvRecord != null)
+                            KeepStoredData(csvRecord, drawn, file.KeepStoredData);
+
                         var pieces = drawnIds[match.DrawnIndex];
                         if (csvRecord != null)
                             csvRecord.DrawnLengthAtImport = PipeLengthRule.Remember(
@@ -355,13 +391,17 @@ namespace C3DPlugin
                         continue;
                     }
 
-                    if (!TryFindPipePartSize(pipeParts, pipe.DiameterMm, pipe.Material, out var partSize, out bool materialFits))
+                    if (!TryFindPipePartSize(pipeParts, pipe.DiameterMm, pipe.Material, file.UseNearestSize, out var partSize, out bool materialFits))
                     {
                         pipeSkippedNoSize++;
                         if (noSizeDiameters.Count < 8)
                             noSizeDiameters.Add(pipe.DiameterMm);
                         continue;
                     }
+
+                    // Fittings have to suit the size that is drawn.
+                    double drawnSize = GetNominalSizesMm(partSize).DefaultIfEmpty(pipe.DiameterMm).First();
+                    bool nearestSize = Math.Abs(drawnSize - pipe.DiameterMm) > PipeSizeTolerance * pipe.DiameterMm;
 
                     var route = BuildRoute(fromNode, bends, toNode);
                     var created = new List<ObjectId>();
@@ -388,18 +428,20 @@ namespace C3DPlugin
                     }
 
                     pipeCreated++;
+                    if (nearestSize)
+                        nearestSizeUsed++;
                     if (!materialFits)
                         materialDiffers++;
                     createdPipes.Add(created);
                     if (!StoreData(created, csvRecord, ""))
                         dataNotStored++;
 
-                    AddPipeEnd("node " + pipe.FromNodeId, pipe.FromNodeId, route[0], route[1] - route[0], pipe.DiameterMm, created[0], true);
-                    AddPipeEnd("node " + pipe.ToNodeId, pipe.ToNodeId, route[^1], route[^2] - route[^1], pipe.DiameterMm, created[^1], false);
+                    AddPipeEnd("node " + pipe.FromNodeId, pipe.FromNodeId, route[0], route[1] - route[0], drawnSize, created[0], true);
+                    AddPipeEnd("node " + pipe.ToNodeId, pipe.ToNodeId, route[^1], route[^2] - route[^1], drawnSize, created[^1], false);
                     for (int k = 1; k + 1 < route.Count; k++)
                     {
-                        AddPipeEnd($"bend {i} {k}", null, route[k], route[k - 1] - route[k], pipe.DiameterMm, created[k - 1], false);
-                        AddPipeEnd($"bend {i} {k}", null, route[k], route[k + 1] - route[k], pipe.DiameterMm, created[k], true);
+                        AddPipeEnd($"bend {i} {k}", null, route[k], route[k - 1] - route[k], drawnSize, created[k - 1], false);
+                        AddPipeEnd($"bend {i} {k}", null, route[k], route[k + 1] - route[k], drawnSize, created[k], true);
                     }
                 }
 
@@ -413,6 +455,8 @@ namespace C3DPlugin
                     }
                     return stored;
                 }
+
+                progress.Stop();
 
                 // --- Fittings where the new pipes meet ---
                 int fittingsCreated = 0;
@@ -441,8 +485,12 @@ namespace C3DPlugin
                         fittings = GetFittingParts(updatedList, tr).ToList();
                 }
 
+                var fittingParts = fittings.Select(f => new FittingPart(f)).ToList();
+                progress.Start("Placing fittings");
+                progress.SetLimit(toPlace.Count);
                 foreach (var joint in toPlace)
                 {
+                    progress.MeterProgress();
                     double bendDegrees = joint.Directions.Count == 2
                         ? 180.0 - joint.Directions[0].GetAngleTo(joint.Directions[1]) * 180.0 / Math.PI
                         : 0;
@@ -452,7 +500,7 @@ namespace C3DPlugin
                     ObjectId fittingId = ObjectId.Null;
                     // A straight size change needs a reducer chosen by both sizes, so it is left to the user.
                     bool sizeChange = joint.Directions.Count == 2 && bendDegrees <= StraightJointDegrees && !sameSize;
-                    if (!sizeChange && TryFindFittingPartSize(fittings, joint, bendDegrees, out var fittingSize))
+                    if (!sizeChange && TryFindFittingPartSize(fittingParts, joint, bendDegrees, out var fittingSize))
                     {
                         try { TryAddFitting(networkId, tr, joint.Point, fittingSize, ed, out fittingId); }
                         catch { }
@@ -469,6 +517,8 @@ namespace C3DPlugin
                     else if (straight) straightJoints++;
                     else fittingsSkipped++;
                 }
+
+                progress.Stop();
 
                 if (fittingsSkipped > 0)
                 {
@@ -504,7 +554,7 @@ namespace C3DPlugin
 
                 var summary = new List<string>
                 {
-                    $"Pipes in CSV: {pipes.Count}",
+                    $"Pipes in {file.Source}: {pipes.Count}",
                     $"Pipes created: {pipeCreated}",
                     $"Existing pipes updated: {pipeUpdated}"
                 };
@@ -527,6 +577,8 @@ namespace C3DPlugin
                     summary.Add($"Pipes skipped, node not found: {pipeSkippedMissingNode}");
                 if (pipeSkippedNoSize > 0)
                     summary.Add($"Pipes skipped, no matching size in the parts list: {pipeSkippedNoSize}");
+                if (nearestSizeUsed > 0)
+                    summary.Add($"Pipes drawn with the nearest size in the parts list, please check: {nearestSizeUsed}");
                 int pipeFailed = pipes.Count - pipeCreated - pipeUpdated - pipeSkippedMissingNode - pipeSkippedNoSize;
                 if (pipeFailed > 0)
                     summary.Add($"Pipes that could not be created: {pipeFailed}");
@@ -534,18 +586,25 @@ namespace C3DPlugin
                 if (dataNotStored > 0)
                     summary.Add($"Pipes whose WS Pro data could not be stored: {dataNotStored}");
                 if (sizeDiffers > 0)
-                    summary.Add($"Pipes with a different diameter in the CSV (drawing not changed): {sizeDiffers}");
+                    summary.Add($"Pipes with a different diameter in the {file.Source} (drawing not changed): {sizeDiffers}");
                 if (materialDiffers > 0)
-                    summary.Add($"Pipes whose material differs from the CSV: {materialDiffers}");
+                    summary.Add($"Pipes whose material differs from the {file.Source}: {materialDiffers}");
                 if (positionDiffers > 0)
-                    summary.Add($"Pipes with a different position or route in the CSV (drawing not changed): {positionDiffers}");
+                    summary.Add($"Pipes with a different position or route in the {file.Source} (drawing not changed): {positionDiffers}");
                 if (notInCsv.Count > 0)
                 {
-                    summary.Add($"Drawn pipes not in the CSV (kept): {notInCsv.Count}");
+                    summary.Add($"Drawn pipes not in the {file.Source} (kept): {notInCsv.Count}");
                     summary.Add("  " + string.Join(", ", notInCsv.Take(5)) + (notInCsv.Count > 5 ? ", ... (all listed on the command line)" : ""));
-                    ed.WriteMessage($"\nDrawn pipes not in the CSV (kept): {string.Join(", ", notInCsv)}");
+                    ed.WriteMessage($"\nDrawn pipes not in the {file.Source} (kept): {string.Join(", ", notInCsv)}");
                 }
                 ed.WriteMessage($"\nUpdated {pipeUpdated} existing pipes.");
+                if (file.Notes.Count > 0)
+                {
+                    summary.Add("\nPlease note:");
+                    summary.AddRange(file.Notes);
+                    foreach (var note in file.Notes)
+                        ed.WriteMessage("\n" + note);
+                }
 
                 string text = string.Join("\n", summary);
                 outcome = pipeCreated + pipeUpdated > 0 ? OperationResult.Ok(text) : OperationResult.Fail(text);
@@ -573,6 +632,28 @@ namespace C3DPlugin
             return outcome;
         }
 
+        /// <summary>Keeps what is on the drawn pipe where the file has nothing to replace it with.</summary>
+        private static void KeepStoredData(WsproCsvRecord record, WsproCsvRecord drawn, bool fileHasNoResults)
+        {
+            if (string.IsNullOrEmpty(record.EpanetId)) record.EpanetId = drawn.EpanetId;
+            if (!fileHasNoResults) return;
+
+            record.PipeId = drawn.PipeId;
+            record.MaxPres = drawn.MaxPres;
+            record.MaxVel = drawn.MaxVel;
+            record.SurgeMax = drawn.SurgeMax;
+            record.SurgeMin = drawn.SurgeMin;
+            record.PresClass = drawn.PresClass;
+            record.VelocityFlag = drawn.VelocityFlag;
+            record.SurgeFlag = drawn.SurgeFlag;
+            record.Civil3dPnClass = drawn.Civil3dPnClass;
+            record.SystemType = drawn.SystemType;
+            record.Lining = drawn.Lining;
+            record.JointType = drawn.JointType;
+            record.InstallYear = drawn.InstallYear;
+            record.Notes = drawn.Notes;
+        }
+
         /// <summary>Points of a pipe from node to node, with elevations at the bends in proportion to distance.</summary>
         private static List<Point3d> BuildRoute(WsproNode from, List<XY> bends, WsproNode to)
         {
@@ -595,6 +676,30 @@ namespace C3DPlugin
             string.Join(", ", ids.Take(5)) + (ids.Count > 5 ? ", ..." : "");
 
         /// <summary>A place where pipe ends meet. Directions point away from it, along each pipe.</summary>
+        /// <summary>A fitting from the parts list. Civil 3D is slow to give these values, so they are read once.</summary>
+        private class FittingPart
+        {
+            public readonly PressurePartSize Part;
+            public readonly PressurePartType Type = (PressurePartType)(-1);
+            public readonly List<double> SizesMm;
+            public readonly double Nominal;
+            public readonly double? Angle;
+
+            public FittingPart(PressurePartSize part)
+            {
+                Part = part;
+                try { Type = part.PartType; } catch { }
+                SizesMm = GetNominalSizesMm(part);
+                if (SizesMm.Count == 0 && TryGetPressurePartNominalDiameter(part, out double nominal)) Nominal = nominal;
+                if (Type != PressurePartType.Elbow) return;
+                try
+                {
+                    if (TryExtractDoubleRecursive(part.GetProperty(PressurePartContextType.FittingAngle), out double angle, 0)) Angle = angle;
+                }
+                catch { }
+            }
+        }
+
         private class Joint
         {
             public Point3d Point;
@@ -1289,16 +1394,25 @@ namespace C3DPlugin
                     if (moved.Length > 1e-6 && moved.GetAngleTo(joint.Directions[order[port]]) > Math.PI / 4)
                         wrongPort = true;
                 }
-                if (!wrongPort) return joined.Count == joint.Pipes.Count;
-
-                foreach (var (port, pipe, atStart, before) in joined)
+                if (!wrongPort)
                 {
-                    fitting.DisconnectAt(port);
-                    if (atStart) pipe.StartPoint = before;
-                    else pipe.EndPoint = before;
+                    // A short pipe between two fittings can be trimmed past its other end.
+                    var overlapping = joined.Where(j => (j.AtStart ? j.Pipe.EndPoint - j.Pipe.StartPoint : j.Pipe.StartPoint - j.Pipe.EndPoint)
+                        .DotProduct(joint.Directions[order[j.Port]]) <= 0).ToList();
+                    foreach (var j in overlapping) Undo(j);
+                    return joined.Count - overlapping.Count == joint.Pipes.Count;
                 }
+
+                foreach (var j in joined) Undo(j);
             }
             return false;
+
+            void Undo((int Port, PressurePipe Pipe, bool AtStart, Point3d Before) j)
+            {
+                fitting.DisconnectAt(j.Port);
+                if (j.AtStart) j.Pipe.StartPoint = j.Before;
+                else j.Pipe.EndPoint = j.Before;
+            }
         }
 
         private static bool TryCreatePipe(ObjectId networkId, Transaction tr, PressurePartSize partSize, Point3d startPt, Point3d endPt, Editor ed, out ObjectId pipeId)
@@ -2026,7 +2140,7 @@ namespace C3DPlugin
         }
 
         /// <summary>Best fitting of the right type and size; among those, the one closest to the bend angle.</summary>
-        private static bool TryFindFittingPartSize(List<PressurePartSize> fittings, Joint joint, double bendDegrees, out PressurePartSize fittingSize)
+        private static bool TryFindFittingPartSize(List<FittingPart> fittings, Joint joint, double bendDegrees, out PressurePartSize fittingSize)
         {
             fittingSize = null;
             var types = joint.Directions.Count switch
@@ -2041,35 +2155,24 @@ namespace C3DPlugin
             var best = (Type: int.MaxValue, Angle: double.MaxValue, Size: double.MaxValue);
             foreach (var candidate in fittings)
             {
-                int type;
-                try { type = Array.IndexOf(types, candidate.PartType); } catch { continue; }
+                int type = Array.IndexOf(types, candidate.Type);
                 if (type < 0) continue;
 
                 // Every connection has to fit, so that a 150 mm branch does not get a 250 mm tee.
                 double size;
-                var sizes = GetNominalSizesMm(candidate);
-                if (sizes.Count > 0) size = NominalSizes.Difference(sizes, joint.Diameters);
-                else if (TryGetPressurePartNominalDiameter(candidate, out double nominal)) size = SizeDifference(nominal, joint.Diameters.Max());
+                if (candidate.SizesMm.Count > 0) size = NominalSizes.Difference(candidate.SizesMm, joint.Diameters);
+                else if (candidate.Nominal > 0) size = SizeDifference(candidate.Nominal, joint.Diameters.Max());
                 else continue;
                 if (size > relativeTol) continue;
 
-                double angle = 0;
-                if (types[0] == PressurePartType.Elbow)
-                {
-                    angle = double.MaxValue;
-                    try
-                    {
-                        if (TryExtractDoubleRecursive(candidate.GetProperty(PressurePartContextType.FittingAngle), out double a, 0))
-                            angle = Math.Abs(a - bendDegrees);
-                    }
-                    catch { }
-                }
+                double angle = types[0] != PressurePartType.Elbow ? 0
+                    : candidate.Angle.HasValue ? Math.Abs(candidate.Angle.Value - bendDegrees) : double.MaxValue;
 
                 var score = (type, angle, size);
                 if (fittingSize == null || score.CompareTo(best) < 0)
                 {
                     best = score;
-                    fittingSize = candidate;
+                    fittingSize = candidate.Part;
                 }
             }
             return fittingSize != null;
@@ -2156,7 +2259,9 @@ namespace C3DPlugin
         /// <summary>
         /// Pipe part closest in size, preferring those of the given material.
         /// </summary>
-        private static bool TryFindPipePartSize(List<PressurePartSize> parts, double diameterMm, string material,
+        private const double PipeSizeTolerance = 0.07; // 7% generally works with nominal sizes
+
+        private static bool TryFindPipePartSize(List<PressurePartSize> parts, double diameterMm, string material, bool useNearest,
             out PressurePartSize partSize, out bool materialFits)
         {
             partSize = null;
@@ -2164,19 +2269,22 @@ namespace C3DPlugin
             materialFits = wanted == null;
             if (diameterMm <= 0.0) return false;
 
-            const double relativeTol = 0.07; // 7% generally works with nominal sizes
-            double bestSize = double.MaxValue;
+            // A part of the right size and material first, then the right size, then the nearest size.
+            var best = (WrongSize: true, WrongMaterial: true, Size: double.MaxValue);
             foreach (var candidate in parts)
             {
                 if (!TryGetPressurePartNominalDiameter(candidate, out double nominal)) continue;
                 double size = SizeDifference(nominal, diameterMm);
-                if (size > relativeTol) continue;
+                bool wrongSize = size > PipeSizeTolerance;
+                if (wrongSize && !useNearest) continue;
 
                 bool fits = wanted == null || PropertyExtractor.PartTexts(candidate).Any(t => MaterialCodes.Find(t) == wanted);
-                if (partSize == null || (fits && !materialFits) || (fits == materialFits && size < bestSize))
+                // With the wrong size, only the size counts.
+                var score = (wrongSize, !wrongSize && !fits, size);
+                if (partSize == null || score.CompareTo(best) < 0)
                 {
                     partSize = candidate;
-                    bestSize = size;
+                    best = score;
                     materialFits = fits;
                 }
             }

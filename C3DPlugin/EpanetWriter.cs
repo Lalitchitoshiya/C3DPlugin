@@ -15,15 +15,15 @@ namespace C3DPlugin
         private class Node
         {
             public string Id;
-            public double X, Y, Elev;
+            public double X, Y, Elev, Head;
             public bool FixedHead;
         }
 
         /// <summary>
         /// Writes the .inp file and returns the number of reservoirs in it. EPANET cannot run
-        /// a network that has none.
+        /// a network that has none. Lengths and levels are in drawing units, so EPANET is told US units for feet.
         /// </summary>
-        public static int Write(string outputPath, List<WsproCsvRecord> records)
+        public static int Write(string outputPath, List<WsproCsvRecord> records, bool inFeet = false)
         {
             var nodes = new Dictionary<string, Node>();
             foreach (var r in records)
@@ -52,7 +52,7 @@ namespace C3DPlugin
                 w.WriteLine("; None known. EPANET needs at least one reservoir or tank before it can run.");
             w.WriteLine(";ID              \tHead");
             foreach (var n in reservoirs)
-                w.WriteLine($" {n.Id,-16}\t{F(n.Elev)}");
+                w.WriteLine($" {n.Id,-16}\t{F(n.Head)}");
             w.WriteLine();
 
             w.WriteLine("[PIPES]");
@@ -64,7 +64,7 @@ namespace C3DPlugin
                 double rough = Parse(r.Roughness);
                 if (rough <= 0) rough = 130; // default Hazen-Williams C
 
-                w.WriteLine($" {pipeIds[i],-16}\t{CleanId(r.UsId),-15}\t{CleanId(r.DsId),-15}\t{F(Parse(r.Length)),-14}\t{F(Parse(r.Diameter)),-14}\t{F(rough),-14}\t0         \t{Status(r.PipeStatus)}");
+                w.WriteLine($" {pipeIds[i],-16}\t{CleanId(r.UsId),-15}\t{CleanId(r.DsId),-15}\t{F(Parse(r.Length)),-14}\t{F(Parse(r.Diameter) / (inFeet ? 25.4 : 1)),-14}\t{F(rough),-14}\t0         \t{Status(r.PipeStatus)}");
             }
             w.WriteLine();
 
@@ -82,7 +82,7 @@ namespace C3DPlugin
             w.WriteLine();
 
             w.WriteLine("[OPTIONS]");
-            w.WriteLine(" Units             \tLPS");
+            w.WriteLine($" Units             \t{(inFeet ? "GPM" : "LPS")}");
             w.WriteLine(" Headloss          \tH-W");
             w.WriteLine();
 
@@ -94,13 +94,31 @@ namespace C3DPlugin
             return reservoirs.Count;
         }
 
+        /// <summary>Parts of the network that no reservoir or tank feeds. EPANET cannot solve those.</summary>
+        public static int CountPartsWithoutSource(List<WsproCsvRecord> records)
+        {
+            var parent = new Dictionary<string, string>();
+            string Root(string id)
+            {
+                parent.TryAdd(id, id);
+                while (parent[id] != id) id = parent[id] = parent[parent[id]];
+                return id;
+            }
+            foreach (var r in records) parent[Root(CleanId(r.UsId))] = Root(CleanId(r.DsId));
+
+            var fed = records.SelectMany(r => new[] { (Id: r.UsId, Type: r.UsNodeType), (Id: r.DsId, Type: r.DsNodeType) })
+                .Where(n => IsFixedHead(n.Type)).Select(n => Root(CleanId(n.Id))).ToHashSet();
+            return parent.Keys.ToList().Select(Root).Distinct().Count(root => !fed.Contains(root));
+        }
+
         private static void AddNode(Dictionary<string, Node> nodes, string id, string x, string y, string elev, string type)
         {
             if (string.IsNullOrEmpty(id)) return;
             id = CleanId(id);
             if (!nodes.TryGetValue(id, out var node))
-                nodes[id] = node = new Node { Id = id, X = Parse(x), Y = Parse(y), Elev = Parse(elev) };
+                nodes[id] = node = new Node { Id = id, X = Parse(x), Y = Parse(y), Elev = Parse(elev), Head = Parse(elev) };
             node.FixedHead |= IsFixedHead(type);
+            if (NodeHead.TryRead(type, out double head)) node.Head = head;
         }
 
         /// <summary>
@@ -129,7 +147,8 @@ namespace C3DPlugin
             foreach (var r in records)
             {
                 string pipeId = CleanId(r.PipeId);
-                string baseId = pipeId.Length > 1 ? pipeId : $"{CleanId(r.UsId)}_{CleanId(r.DsId)}";
+                string baseId = !string.IsNullOrEmpty(r.EpanetId) ? CleanId(r.EpanetId)
+                    : pipeId.Length > 1 ? pipeId : $"{CleanId(r.UsId)}_{CleanId(r.DsId)}";
                 string id = baseId;
                 for (int n = 2; !used.Add(id); n++)
                     id = $"{baseId}_{n}";

@@ -53,6 +53,9 @@ namespace C3DPlugin
                 if (redrawn > 0)
                     warnings.Add($"Pipes redrawn since import, exported with their new drawn length: {redrawn}");
 
+                if (NetworkReader.DrawingInFeet)
+                    warnings.Add("This drawing is in feet, so lengths, levels and coordinates in the CSV are in feet. Diameters are in mm.");
+
                 // Write WSPro CSV
                 string csvPath = Path.Combine(outputFolder, "WSPro_Export.csv");
                 try
@@ -72,10 +75,14 @@ namespace C3DPlugin
                 string inpPath = Path.Combine(outputFolder, "WSPro_Export.inp");
                 try
                 {
-                    int reservoirs = EpanetWriter.Write(inpPath, records);
+                    int reservoirs = EpanetWriter.Write(inpPath, records, NetworkReader.DrawingInFeet);
                     if (reservoirs == 0)
                         warnings.Add("The EPANET file has no reservoir, so EPANET cannot run it until you add one. " +
                                      "Reservoirs come from the TYPE column of the WS Pro nodes CSV.");
+                    int unfed = EpanetWriter.CountPartsWithoutSource(records);
+                    if (reservoirs > 0 && unfed > 0)
+                        warnings.Add($"Parts of the network with no reservoir or tank: {unfed}. EPANET may not run the file " +
+                                     "until they are joined up, for example by adding the pumps and valves.");
                     ed.WriteMessage($"\nEPANET .inp written: {inpPath}");
                     written.Add(inpPath);
                 }

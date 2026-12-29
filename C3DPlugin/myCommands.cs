@@ -69,14 +69,21 @@ namespace C3DPlugin
         [CommandMethod("WSPro", "WSPRO_EXPORT_PRESSURE", CommandFlags.Modal)]
         public void WsproExportPressure() => RunExport(DialogsEnabled);
 
+        [CommandMethod("WSPro", "WSPRO_IMPORT_EPANET", CommandFlags.Modal)]
+        public void WsproImportEpanet() => RunEpanetImport(DialogsEnabled);
+
         // Ribbon buttons always use dialogs, whatever FILEDIA is set to.
         [CommandMethod("WSPro", ImportDialogCommand, CommandFlags.Modal)]
         public void WsproImportPressureDialog() => RunImport(useDialogs: true);
+
+        [CommandMethod("WSPro", ImportEpanetDialogCommand, CommandFlags.Modal)]
+        public void WsproImportEpanetDialog() => RunEpanetImport(useDialogs: true);
 
         [CommandMethod("WSPro", ExportDialogCommand, CommandFlags.Modal)]
         public void WsproExportPressureDialog() => RunExport(useDialogs: true);
 
         internal const string ImportDialogCommand = "WSPRO_IMPORT_PRESSURE_DLG";
+        internal const string ImportEpanetDialogCommand = "WSPRO_IMPORT_EPANET_DLG";
         internal const string ExportDialogCommand = "WSPRO_EXPORT_PRESSURE_DLG";
 
         private static void RunImport(bool useDialogs)
@@ -87,11 +94,11 @@ namespace C3DPlugin
 
             Editor ed = doc.Editor;
 
-            string? nodesCsv = PickCsv(ed, "Import step 1 of 2: select the WS Pro NODES CSV", useDialogs);
+            string? nodesCsv = PickFile(ed, "Import step 1 of 2: select the WS Pro NODES CSV", CsvFilter, useDialogs);
             if (nodesCsv == null)
                 return;
 
-            string? pipesCsv = PickCsv(ed, "Import step 2 of 2: select the WS Pro PIPES CSV", useDialogs);
+            string? pipesCsv = PickFile(ed, "Import step 2 of 2: select the WS Pro PIPES CSV", CsvFilter, useDialogs);
             if (pipesCsv == null)
                 return;
 
@@ -99,6 +106,41 @@ namespace C3DPlugin
                 return;
 
             ShowResult("Import", WsproImporter.ImportNetwork(ed, nodesCsv, pipesCsv, networkId), useDialogs);
+        }
+
+        private static void RunEpanetImport(bool useDialogs)
+        {
+            Document doc = AcadApp.DocumentManager.MdiActiveDocument;
+            if (doc == null)
+                return;
+
+            Editor ed = doc.Editor;
+
+            string? path = PickFile(ed, "Select the EPANET .inp file", EpanetFilter, useDialogs);
+            if (path == null)
+                return;
+
+            NetworkFile file;
+            try
+            {
+                file = EpanetReader.Read(path, NetworkReader.DrawingInFeet);
+                if (file.Pipes.Count == 0)
+                    throw new System.IO.InvalidDataException("The file has no pipes.");
+            }
+            catch (System.Exception ex)
+            {
+                ed.WriteMessage($"\nThe EPANET file could not be read: {ex.Message}");
+                ShowResult("Import", OperationResult.Fail($"The EPANET file could not be read: {ex.Message}"), useDialogs);
+                return;
+            }
+
+            if (!NetworkPicker.TryPick(doc, "Which pressure network should be updated?", offerNew: true, useDialogs, out ObjectId networkId))
+                return;
+
+            if (!EpanetOptions.TryAsk(ed, file, WsproImporter.FindMissingSizes(ed, file, networkId), useDialogs))
+                return;
+
+            ShowResult("Import", WsproImporter.ImportNetwork(ed, file, networkId), useDialogs);
         }
 
         [CommandMethod("WSPro", "WSPRO_DIAG_PRESSURE", CommandFlags.Modal)]
@@ -134,9 +176,11 @@ namespace C3DPlugin
         private static bool DialogsEnabled =>
             Convert.ToInt32(AcadApp.GetSystemVariable("FILEDIA")) != 0;
 
-        private static string? PickCsv(Editor ed, string title, bool useDialogs)
+        private const string CsvFilter = "CSV files (*.csv)|*.csv|All files (*.*)|*.*";
+        private const string EpanetFilter = "EPANET files (*.inp)|*.inp|All files (*.*)|*.*";
+
+        private static string? PickFile(Editor ed, string title, string filter, bool useDialogs)
         {
-            const string filter = "CSV files (*.csv)|*.csv|All files (*.*)|*.*";
             if (useDialogs)
             {
                 var dialog = new Microsoft.Win32.OpenFileDialog { Title = title, Filter = filter };

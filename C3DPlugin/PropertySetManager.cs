@@ -49,6 +49,7 @@ namespace C3DPlugin
             (DrawnLengthName,    false, "Drawn length when last imported, used to detect a redrawn pipe"),
             ("Pipe Status",      false, "Pipe status (open or closed)"),
             ("Segment",          false, "Position of this pipe in a WS Pro pipe that has bends, such as 2/3"),
+            ("EPANET ID",        false, "Pipe ID in the EPANET file it was imported from"),
             (NoDataName,         false, "Results that were blank in WS Pro; these show as 0 above"),
         };
 
@@ -262,6 +263,7 @@ namespace C3DPlugin
                 string status = TryGetPropertyValue(propSet, "Pipe Status");
                 if (!string.IsNullOrWhiteSpace(status)) record.PipeStatus = status;
                 record.Segment = TryGetPropertyValue(propSet, "Segment") ?? "";
+                record.EpanetId = TryGetPropertyValue(propSet, "EPANET ID") ?? "";
 
                 // A number property cannot be blank, so blanks are listed by name.
                 var noData = (TryGetPropertyValue(propSet, NoDataName) ?? "").Split(", ");
@@ -587,6 +589,7 @@ namespace C3DPlugin
                 [DrawnLengthName] = r.DrawnLengthAtImport ?? "",
                 ["Pipe Status"] = r.PipeStatus ?? "",
                 ["Segment"] = r.Segment ?? "",
+                ["EPANET ID"] = r.EpanetId ?? "",
                 [NoDataName] = string.Join(", ", new[]
                 {
                     ("Max Pressure", r.MaxPres), ("Max Velocity", r.MaxVel), ("Surge Max", r.SurgeMax),
