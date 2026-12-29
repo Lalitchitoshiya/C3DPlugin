@@ -294,8 +294,8 @@ namespace C3DPlugin
             {
                 var paths = new[]
                 {
-                    @"C:\Program Files\Autodesk\AutoCAD 2026\ACA\AecPropDataMgd.dll",
-                    @"C:\Program Files\Autodesk\AutoCAD 2026\AecPropDataMgd.dll",
+                    System.IO.Path.Combine(CivilInstall.ProgramFolder, "ACA", "AecPropDataMgd.dll"),
+                    System.IO.Path.Combine(CivilInstall.ProgramFolder, "AecPropDataMgd.dll"),
                 };
 
                 foreach (var p in paths)

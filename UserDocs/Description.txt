@@ -1,11 +1,11 @@
-WS PRO PLUGIN FOR CIVIL 3D 2026
-Version 1.4.2
+WS PRO PLUGIN FOR CIVIL 3D 2025, 2026 AND 2027
+Version 1.5.0
 ===============================================================
 
 WHAT IT DOES
 ------------
 This plugin moves pressure pipe networks between Autodesk Civil 3D
-2026 and InfoWorks WS Pro. It also imports EPANET .inp files.
+and InfoWorks WS Pro. It also imports EPANET .inp files.
 
 Import   Reads a nodes CSV and a pipes CSV from WS Pro, and draws
          the network in Civil 3D as real pressure pipes. Can also
@@ -40,13 +40,16 @@ MAIN FEATURES
 REQUIREMENTS
 ------------
 - Windows, 64-bit
-- Autodesk Civil 3D 2026 (other versions are not supported)
+- Autodesk Civil 3D 2025, 2026 or 2027
 - A drawing with a pressure parts list that contains your pipe sizes
 - CSV files exported from InfoWorks WS Pro, or an EPANET .inp file
 
 
 KNOWN LIMITS
 ------------
+- Tested in Civil 3D 2026. The versions for 2025 and 2027 are built
+  with Autodesk's libraries for those releases but have not been tried
+  in them yet.
 - A fitting cannot be connected where the pipes meet at an angle it
   does not suit, or where a pipe is shorter than the fitting. The
   import summary counts these so that you can check them.
@@ -66,6 +69,6 @@ KNOWN LIMITS
 
 FILES IN THIS PACKAGE
 ---------------------
-WSProPlugin-Civil3D2026.msi   Installer
-User_Guide.txt                How to install and use the plugin
-Description.txt               This file
+WSProPlugin-Civil3D.msi   Installer for all three versions
+User_Guide.txt            How to install and use the plugin
+Description.txt           This file

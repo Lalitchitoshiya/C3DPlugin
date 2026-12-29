@@ -1503,7 +1503,7 @@ namespace C3DPlugin
             ed.WriteMessage("\nAll automatic fitting strategies failed.");
             ed.WriteMessage("\nManual fix: Toolspace > Settings > Pressure Network > Parts Lists >");
             ed.WriteMessage("\n  Edit your parts list > Information tab > Load new catalog:");
-            ed.WriteMessage("\n  C:\\ProgramData\\Autodesk\\C3D 2026\\enu\\Pressure Pipes Catalog\\Metric\\Metric_Ductile_Iron.sqlite");
+            ed.WriteMessage("\n  " + Path.Combine(CivilInstall.ContentFolder, "Pressure Pipes Catalog", "Metric", "Metric_Ductile_Iron.sqlite"));
             ed.WriteMessage("\n  Then go to Fittings tab > right-click > Add Part Family > add all.");
             ed.WriteMessage("\n  Click OK, then re-run WSPRO_IMPORT_PRESSURE.");
 
@@ -1671,10 +1671,9 @@ namespace C3DPlugin
             // Scan common Civil 3D pressure pipe catalog locations
             var searchRoots = new[]
             {
-                @"C:\ProgramData\Autodesk\C3D 2026\enu\Pressure Pipes Catalog",
-                @"C:\ProgramData\Autodesk\C3D 2026\enu\Pressure Pipe Catalog",
-                @"C:\ProgramData\Autodesk\C3D 2025\enu\Pressure Pipes Catalog",
-                @"C:\ProgramData\Autodesk\C3D 2026\enu\Data\Pressure Pipes Catalog",
+                Path.Combine(CivilInstall.ContentFolder, "Pressure Pipes Catalog"),
+                Path.Combine(CivilInstall.ContentFolder, "Pressure Pipe Catalog"),
+                Path.Combine(CivilInstall.ContentFolder, "Data", "Pressure Pipes Catalog"),
             };
 
             // Also dynamically scan for any Autodesk C3D folder

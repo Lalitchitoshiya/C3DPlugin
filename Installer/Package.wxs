@@ -1,32 +1,80 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
-  <Package Name="WS Pro Plugin for Civil 3D 2026" Manufacturer="WS Pro Plugin" Version="1.4.2"
+  <Package Name="WS Pro Plugin for Civil 3D" Manufacturer="WS Pro Plugin" Version="1.5.0"
            UpgradeCode="5D0C6F3E-2B7A-4E19-8C54-A1F3D7E6B920" Scope="perUser">
 
     <MajorUpgrade AllowSameVersionUpgrades="yes"
                   DowngradeErrorMessage="A newer version of the WS Pro Plugin is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
-    <!-- ACAD-9100 is Civil 3D; the suffix is the installed language. -->
-    <Property Id="CIVIL3D2026" Secure="yes">
-      <RegistrySearch Id="Civil3D409" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:409" Name="ProductName" Type="raw" />
-      <RegistrySearch Id="Civil3D809" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:809" Name="ProductName" Type="raw" />
-      <RegistrySearch Id="Civil3D407" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:407" Name="ProductName" Type="raw" />
-      <RegistrySearch Id="Civil3D40C" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:40C" Name="ProductName" Type="raw" />
-      <RegistrySearch Id="Civil3D410" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:410" Name="ProductName" Type="raw" />
-      <RegistrySearch Id="Civil3D40A" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:40A" Name="ProductName" Type="raw" />
-      <RegistrySearch Id="Civil3DC0A" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:C0A" Name="ProductName" Type="raw" />
-      <RegistrySearch Id="Civil3D411" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:411" Name="ProductName" Type="raw" />
-      <RegistrySearch Id="Civil3D412" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:412" Name="ProductName" Type="raw" />
-      <RegistrySearch Id="Civil3D415" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:415" Name="ProductName" Type="raw" />
-      <RegistrySearch Id="Civil3D416" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:416" Name="ProductName" Type="raw" />
-      <RegistrySearch Id="Civil3D419" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:419" Name="ProductName" Type="raw" />
-      <RegistrySearch Id="Civil3D804" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:804" Name="ProductName" Type="raw" />
-      <RegistrySearch Id="Civil3D404" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:404" Name="ProductName" Type="raw" />
-      <RegistrySearch Id="Civil3D405" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:405" Name="ProductName" Type="raw" />
-      <RegistrySearch Id="Civil3D40E" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:40E" Name="ProductName" Type="raw" />
+    <!-- The number after ACAD- is Civil 3D for that release; the suffix is the installed language. -->
+    <Property Id="CIVIL3D" Secure="yes">
+      <RegistrySearch Id="Civil3D2025_409" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.0\ACAD-8100:409" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2025_809" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.0\ACAD-8100:809" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2025_407" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.0\ACAD-8100:407" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2025_40C" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.0\ACAD-8100:40C" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2025_410" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.0\ACAD-8100:410" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2025_40A" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.0\ACAD-8100:40A" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2025_C0A" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.0\ACAD-8100:C0A" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2025_411" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.0\ACAD-8100:411" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2025_412" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.0\ACAD-8100:412" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2025_415" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.0\ACAD-8100:415" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2025_416" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.0\ACAD-8100:416" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2025_419" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.0\ACAD-8100:419" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2025_804" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.0\ACAD-8100:804" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2025_404" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.0\ACAD-8100:404" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2025_405" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.0\ACAD-8100:405" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2025_40E" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.0\ACAD-8100:40E" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2026_409" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:409" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2026_809" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:809" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2026_407" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:407" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2026_40C" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:40C" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2026_410" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:410" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2026_40A" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:40A" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2026_C0A" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:C0A" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2026_411" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:411" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2026_412" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:412" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2026_415" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:415" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2026_416" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:416" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2026_419" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:419" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2026_804" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:804" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2026_404" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:404" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2026_405" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:405" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2026_40E" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:40E" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2027_409" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R26.0\ACAD-A100:409" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2027_809" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R26.0\ACAD-A100:809" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2027_407" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R26.0\ACAD-A100:407" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2027_40C" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R26.0\ACAD-A100:40C" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2027_410" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R26.0\ACAD-A100:410" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2027_40A" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R26.0\ACAD-A100:40A" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2027_C0A" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R26.0\ACAD-A100:C0A" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2027_411" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R26.0\ACAD-A100:411" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2027_412" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R26.0\ACAD-A100:412" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2027_415" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R26.0\ACAD-A100:415" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2027_416" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R26.0\ACAD-A100:416" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2027_419" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R26.0\ACAD-A100:419" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2027_804" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R26.0\ACAD-A100:804" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2027_404" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R26.0\ACAD-A100:404" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2027_405" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R26.0\ACAD-A100:405" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D2027_40E" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R26.0\ACAD-A100:40E" Name="ProductName" Type="raw" />
     </Property>
-    <Launch Condition="Installed OR CIVIL3D2026"
-            Message="Autodesk Civil 3D 2026 was not found on this computer. Install Civil 3D 2026 first, then run this installer again." />
+    <!-- Second way to find it, for languages that are not listed above. -->
+    <Property Id="CIVIL3DFOLDER2025" Secure="yes">
+      <DirectorySearch Id="Civil3DFolder2025" Path="[ProgramFiles64Folder]Autodesk\AutoCAD 2025\C3D" Depth="0">
+        <FileSearch Id="Civil3DFile2025" Name="AeccDbMgd.dll" />
+      </DirectorySearch>
+    </Property>
+    <Property Id="CIVIL3DFOLDER2026" Secure="yes">
+      <DirectorySearch Id="Civil3DFolder2026" Path="[ProgramFiles64Folder]Autodesk\AutoCAD 2026\C3D" Depth="0">
+        <FileSearch Id="Civil3DFile2026" Name="AeccDbMgd.dll" />
+      </DirectorySearch>
+    </Property>
+    <Property Id="CIVIL3DFOLDER2027" Secure="yes">
+      <DirectorySearch Id="Civil3DFolder2027" Path="[ProgramFiles64Folder]Autodesk\AutoCAD 2027\C3D" Depth="0">
+        <FileSearch Id="Civil3DFile2027" Name="AeccDbMgd.dll" />
+      </DirectorySearch>
+    </Property>
+    <Launch Condition="Installed OR CIVIL3D OR CIVIL3DFOLDER2025 OR CIVIL3DFOLDER2026 OR CIVIL3DFOLDER2027"
+            Message="Autodesk Civil 3D 2025, 2026 or 2027 was not found on this computer. Install Civil 3D first, then run this installer again." />
 
     <!-- Version 1.0.0 was installed for all users. Civil 3D trusts that folder, so it would keep loading silently. -->
     <Property Id="OLDALLUSERSINSTALL">
@@ -52,11 +100,21 @@
               <RegistryValue Root="HKCU" Key="Software\WSProPlugin" Name="PackageContents" Type="integer" Value="1" KeyPath="yes" />
             </Component>
             <Directory Id="ContentsDir" Name="Contents">
-              <Component Id="PluginDll" Guid="4D9E2B81-6F07-4A3C-B5D8-91C7E0A2F64B">
-                <File Source="$(var.PluginDir)C3DPlugin.dll" />
-                <RemoveFolder Id="RemoveContents" Directory="ContentsDir" On="uninstall" />
-                <RegistryValue Root="HKCU" Key="Software\WSProPlugin" Name="PluginDll" Type="integer" Value="1" KeyPath="yes" />
-              </Component>
+              <Directory Id="Contents2025" Name="2025">
+                <Component Id="PluginDll2025" Guid="0C3F6A52-7E19-4B8D-A2C4-5D1E9F70B836">
+                  <File Id="PluginFile2025" Source="$(var.PluginDir)net8.0-windows\C3DPlugin.dll" />
+                  <RemoveFolder Id="RemoveContents2025" Directory="Contents2025" On="uninstall" />
+                  <RemoveFolder Id="RemoveContents" Directory="ContentsDir" On="uninstall" />
+                  <RegistryValue Root="HKCU" Key="Software\WSProPlugin" Name="PluginDll2025" Type="integer" Value="1" KeyPath="yes" />
+                </Component>
+              </Directory>
+              <Directory Id="Contents2027" Name="2027">
+                <Component Id="PluginDll2027" Guid="9A7D2E14-C5B3-4F60-8E91-3B6F0D4A7C25">
+                  <File Id="PluginFile2027" Source="$(var.PluginDir)net10.0-windows\C3DPlugin.dll" />
+                  <RemoveFolder Id="RemoveContents2027" Directory="Contents2027" On="uninstall" />
+                  <RegistryValue Root="HKCU" Key="Software\WSProPlugin" Name="PluginDll2027" Type="integer" Value="1" KeyPath="yes" />
+                </Component>
+              </Directory>
             </Directory>
           </Directory>
         </Directory>
@@ -70,6 +128,6 @@
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="99" Condition="NOT Installed" />
     </UI>
     <Property Id="WIXUI_EXITDIALOGOPTIONALTEXT"
-              Value="Start Civil 3D 2026 and choose Always Load when it asks about C3DPlugin.dll. Then open the WS Pro tab on the ribbon." />
+              Value="Start Civil 3D and choose Always Load when it asks about C3DPlugin.dll. Then open the WS Pro tab on the ribbon." />
   </Package>
 </Wix>

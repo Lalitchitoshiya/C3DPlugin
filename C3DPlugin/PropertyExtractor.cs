@@ -379,8 +379,10 @@ namespace C3DPlugin
 
             try
             {
-                if (pipe is Autodesk.Civil.DatabaseServices.PressurePart part)
-                    texts.AddRange(PartTexts(part.GetPartSize()));
+                // Civil 3D 2025 does not have GetPartSize; the names above are enough there.
+                if (pipe.GetType().GetMethod("GetPartSize", Type.EmptyTypes)?.Invoke(pipe, null)
+                    is Autodesk.Civil.DatabaseServices.Styles.PressurePartSize size)
+                    texts.AddRange(PartTexts(size));
             }
             catch { }
 

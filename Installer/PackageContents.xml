@@ -2,14 +2,20 @@
 <ApplicationPackage SchemaVersion="1.0" AutodeskProduct="Civil3D" ProductType="Application"
                     Name="WS Pro Plugin for Civil 3D"
                     Description="Import and export pressure networks between Civil 3D and InfoWorks WS Pro."
-                    AppVersion="1.4.2"
+                    AppVersion="1.5.0"
                     ProductCode="{E8B4B0D7-7C0F-4C43-9F0B-6E5B2C1A9D31}"
                     UpgradeCode="{5D0C6F3E-2B7A-4E19-8C54-A1F3D7E6B920}">
   <CompanyDetails Name="WS Pro Plugin" />
+  <!-- Civil 3D 2025 and 2026 (.NET 8) -->
   <Components>
-    <!-- R25.1 is the 2026 release. -->
-    <RuntimeRequirements OS="Win64" Platform="Civil3D" SeriesMin="R25.1" SeriesMax="R25.1" />
-    <ComponentEntry AppName="C3DPlugin" ModuleName="./Contents/C3DPlugin.dll"
+    <RuntimeRequirements OS="Win64" Platform="Civil3D" SeriesMin="R25.0" SeriesMax="R25.1" />
+    <ComponentEntry AppName="C3DPlugin" ModuleName="./Contents/2025/C3DPlugin.dll"
+                    AppDescription="WS Pro ribbon tab and commands" LoadOnAutoCADStartup="True" />
+  </Components>
+  <!-- Civil 3D 2027 (.NET 10) -->
+  <Components>
+    <RuntimeRequirements OS="Win64" Platform="Civil3D" SeriesMin="R26.0" SeriesMax="R26.0" />
+    <ComponentEntry AppName="C3DPlugin" ModuleName="./Contents/2027/C3DPlugin.dll"
                     AppDescription="WS Pro ribbon tab and commands" LoadOnAutoCADStartup="True" />
   </Components>
 </ApplicationPackage>

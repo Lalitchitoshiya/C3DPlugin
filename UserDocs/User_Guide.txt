@@ -1,5 +1,5 @@
-WS PRO PLUGIN FOR CIVIL 3D 2026 - USER GUIDE
-Version 1.4.2
+WS PRO PLUGIN FOR CIVIL 3D 2025, 2026 AND 2027 - USER GUIDE
+Version 1.5.0
 ===============================================================
 
 CONTENTS
@@ -19,8 +19,8 @@ CONTENTS
 1. INSTALL
 ---------------------------------------------------------------
 1. Close Civil 3D.
-2. Double-click WSProPlugin-Civil3D2026.msi and follow the steps.
-3. Start Civil 3D 2026.
+2. Double-click WSProPlugin-Civil3D.msi and follow the steps.
+3. Start Civil 3D 2025, 2026 or 2027.
 4. If Civil 3D asks about C3DPlugin.dll, choose "Always Load".
    ("Load Once" works too, but Civil 3D will ask again next time.)
 5. Open or create a drawing. The "WS Pro" tab is on the ribbon.
@@ -176,8 +176,9 @@ TEST E - EPANET FILE WITH A RESERVOIR (OPTIONAL)
 8. MESSAGES AND PROBLEMS
 ---------------------------------------------------------------
 The WS Pro tab is missing
-  Check that you have Civil 3D 2026 and that a drawing is open. If
-  you chose "Do Not Load", restart Civil 3D and choose "Always Load".
+  Check that you have Civil 3D 2025, 2026 or 2027, and that a drawing
+  is open. If you chose "Do Not Load", restart Civil 3D and choose
+  "Always Load".
 
 The installer says an older version is installed for all users
   Uninstall the old version in Windows Settings > Apps, then run the
@@ -258,7 +259,7 @@ FILEDIA to 1. The ribbon buttons always open a window.
 ---------------------------------------------------------------
 1. Close Civil 3D.
 2. Open Windows Settings > Apps > Installed apps.
-3. Find "WS Pro Plugin for Civil 3D 2026" and choose Uninstall.
+3. Find "WS Pro Plugin for Civil 3D" and choose Uninstall.
 
 Your drawings and the pipes in them are not changed.
 

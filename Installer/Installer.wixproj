@@ -1,10 +1,10 @@
 <Project Sdk="WixToolset.Sdk/5.0.2">
   <PropertyGroup>
-    <OutputName>WSProPlugin-Civil3D2026</OutputName>
+    <OutputName>WSProPlugin-Civil3D</OutputName>
     <InstallerPlatform>x64</InstallerPlatform>
     <Platforms>x64</Platforms>
     <Platform Condition="'$(Platform)' == '' Or '$(Platform)' == 'AnyCPU'">x64</Platform>
-    <DefineConstants>PluginDir=$(MSBuildThisFileDirectory)..\C3DPlugin\bin\x64\$(Configuration)\net8.0-windows\</DefineConstants>
+    <DefineConstants>PluginDir=$(MSBuildThisFileDirectory)..\C3DPlugin\bin\x64\$(Configuration)\</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />

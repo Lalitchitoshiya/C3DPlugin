@@ -1,6 +1,6 @@
 # Civil 3D / InfoWorks WSPro Integration Plugin
 
-> Bi-directional data exchange between Autodesk Civil 3D 2026 and Innovyze InfoWorks WSPro for pressure pipe network design and hydraulic simulation.
+> Bi-directional data exchange between Autodesk Civil 3D 2025, 2026 or 2027 and Innovyze InfoWorks WSPro for pressure pipe network design and hydraulic simulation.
 
 **Branch:** `Fitting_Correction`
 **Last Updated:** April 2026
@@ -41,7 +41,7 @@ This plugin enables engineers to seamlessly exchange pressure pipe network data 
 | Total Lines of Code | 5,260 |
 | Source Files | 12 C# files |
 | Commands | 5 WSPro commands |
-| Target Platform | AutoCAD Civil 3D 2026 (x64) |
+| Target Platform | AutoCAD Civil 3D 2025, 2026 and 2027 (x64) |
 | Framework | .NET 8.0 Windows |
 
 ---
@@ -357,7 +357,7 @@ Manages AEC Property Sets for displaying WSPro simulation results in the Propert
 
 **EPANET reservoirs:** nodes whose TYPE contains "reservoir", "tank" or "fixed" are written as reservoirs, with the node elevation as the head.
 
-**Runtime:** `AecPropDataMgd.dll` is explicitly loaded at runtime from `C:\Program Files\Autodesk\AutoCAD 2026\ACA\` since Civil 3D doesn't auto-load it.
+**Runtime:** `AecPropDataMgd.dll` is explicitly loaded at runtime from the `ACA` folder of the running Civil 3D (`CivilInstall.ProgramFolder`) since Civil 3D doesn't auto-load it.
 
 ---
 
@@ -604,7 +604,7 @@ PropertySet.SetAt(int index, object value)
 PropertySet.GetAt(int index) → object
 ```
 
-**Important:** `AecPropDataMgd.dll` loaded explicitly from `C:\Program Files\Autodesk\AutoCAD 2026\ACA\AecPropDataMgd.dll`
+**Important:** `AecPropDataMgd.dll` loaded explicitly from the `ACA` folder of the running Civil 3D
 
 ### Key Pipe Properties (from diagnostic dump)
 
@@ -626,8 +626,8 @@ Description = "pipe-150 mm-push on-ductile iron-25 bar-AWWA C151"
 
 ### Prerequisites
 
-- Autodesk Civil 3D 2026 (x64)
-- .NET 8.0 Runtime
+- Autodesk Civil 3D 2025, 2026 or 2027 (x64)
+- To build: .NET 10 SDK (Civil 3D itself is not needed to build)
 - Pressure pipe parts list with pipe AND fitting families configured
 
 ### Building
@@ -637,7 +637,14 @@ cd D:\Plugin
 dotnet build C3DPlugin/C3DPlugin.csproj -p:Platform=x64
 ```
 
-**Output:** `D:\Plugin\C3DPlugin\bin\x64\Debug\net8.0-windows\C3DPlugin.dll`
+**Output:** two DLLs in `D:\Plugin\C3DPlugin\bin\x64\Debug\`
+
+| Folder | For | Built against |
+|---|---|---|
+| `net8.0-windows` | Civil 3D 2025 and 2026 | 2025, so nothing newer than 2025 can be used by mistake |
+| `net10.0-windows` | Civil 3D 2027 | 2027 |
+
+The installer (`Installer/`) contains both, and `PackageContents.xml` tells each Civil 3D which one to load.
 
 ### Loading in Civil 3D
 
@@ -713,14 +720,8 @@ D:\Plugin\
 
 | Reference | Source | Purpose |
 |-----------|--------|---------|
-| AutoCAD.NET v25.1.0 | NuGet | AutoCAD core API |
-| acdbmgd.dll | AutoCAD 2026 | Database services |
-| acmgd.dll | AutoCAD 2026 | Application services |
-| AeccDbMgd.dll | Civil 3D | Civil 3D database |
-| AeccPressurePipesMgd.dll | Civil 3D | Pressure pipe API |
-| AecBaseMgd.dll | ACA | AEC base classes |
-| AecPropDataMgd.dll | ACA | Property Set API |
-| CaMgdContentData.dll | Civil 3D | Content catalog data |
+| AutoCAD.NET 25.0.1 / 26.0.0 | NuGet (Autodesk) | AutoCAD API for 2025 / 2027 |
+| Civil3D.NET 13.7.145 / 13.9.628 | NuGet (Autodesk) | Civil 3D, pressure pipe and property set API for 2025 / 2027 |
 
 ---
 
@@ -739,5 +740,5 @@ D:\Plugin\
 
 ---
 
-*Built for Autodesk Civil 3D 2026 with InfoWorks WSPro integration.*
+*Built for Autodesk Civil 3D 2025, 2026 and 2027 with InfoWorks WSPro integration.*
 *Branch: Fitting_Correction | Total: 5,260 lines of code*

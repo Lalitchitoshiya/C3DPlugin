@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<TargetFramework>net8.0-windows</TargetFramework>
+		<TargetFrameworks>net8.0-windows;net10.0-windows</TargetFrameworks>
 		<RootNamespace>C3DPlugin</RootNamespace>
 		<UseWPF>true</UseWPF>
 		<ImplicitUsings>enable</ImplicitUsings>
@@ -12,37 +12,15 @@
 		<!-- UseWPF drops System.IO from the implicit usings. -->
 		<Using Include="System.IO" />
 	</ItemGroup>
-	<ItemGroup>
-		<PackageReference Include="AutoCAD.NET" Version="25.1.0" />
+	<!-- Built against the oldest release that each DLL supports: 2025 (also loads in 2026), and 2027.
+	     The Civil 3D files come with Civil 3D itself, so nothing is copied to the output. -->
+	<ItemGroup Condition="'$(TargetFramework)' == 'net8.0-windows'">
+		<PackageReference Include="AutoCAD.NET" Version="25.0.1" ExcludeAssets="runtime" />
+		<PackageReference Include="Civil3D.NET" Version="13.7.145" ExcludeAssets="runtime" />
 	</ItemGroup>
-	<ItemGroup>
-		<Reference Include="acdbmgd">
-			<HintPath>C:\Program Files\Autodesk\AutoCAD 2026\acdbmgd.dll</HintPath>
-			<Private>false</Private>
-		</Reference>
-		<Reference Include="acmgd">
-			<HintPath>C:\Program Files\Autodesk\AutoCAD 2026\acmgd.dll</HintPath>
-			<Private>false</Private>
-		</Reference>
-		<Reference Include="AeccDbMgd">
-			<HintPath>C:\Program Files\Autodesk\AutoCAD 2026\C3D\AeccDbMgd.dll</HintPath>
-			<Private>false</Private>
-		</Reference>
-		<Reference Include="AeccPressurePipesMgd">
-			<HintPath>C:\Program Files\Autodesk\AutoCAD 2026\C3D\AeccPressurePipesMgd.dll</HintPath>
-			<Private>false</Private>
-		</Reference>
-		<Reference Include="AecBaseMgd">
-			<HintPath>C:\Program Files\Autodesk\AutoCAD 2026\ACA\AecBaseMgd.dll</HintPath>
-			<Private>false</Private>
-		</Reference>
-		<Reference Include="AecPropDataMgd">
-			<HintPath>C:\Program Files\Autodesk\AutoCAD 2026\ACA\AecPropDataMgd.dll</HintPath>
-			<Private>false</Private>
-		</Reference>
-		<Reference Include="CaMgdContentData">
-			<HintPath>C:\Program Files\Autodesk\AutoCAD 2026\C3D\CaMgdContentData.dll</HintPath>
-		</Reference>
+	<ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+		<PackageReference Include="AutoCAD.NET" Version="26.0.0" ExcludeAssets="runtime" />
+		<PackageReference Include="Civil3D.NET" Version="13.9.628" ExcludeAssets="runtime" />
 	</ItemGroup>
 	<ItemGroup>
 		<Compile Update="myCommands.Designer.cs">
