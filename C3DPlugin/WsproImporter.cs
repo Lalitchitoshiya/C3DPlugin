@@ -285,12 +285,13 @@ namespace C3DPlugin
                 var pipeParts = GetPressurePipeParts(partsList, tr).ToList();
                 var joints = new Dictionary<string, Joint>();
 
-                void AddPipeEnd(string key, string nodeId, Point3d point, Vector3d direction, double diameter)
+                void AddPipeEnd(string key, string nodeId, Point3d point, Vector3d direction, double diameter, ObjectId pipeId, bool atStart)
                 {
                     if (!joints.TryGetValue(key, out var joint))
                         joints[key] = joint = new Joint { Point = point, NodeId = nodeId };
                     joint.Directions.Add(direction);
                     joint.Diameters.Add(diameter);
+                    joint.Pipes.Add((pipeId, atStart));
                 }
 
                 for (int i = 0; i < pipes.Count; i++)
@@ -393,12 +394,12 @@ namespace C3DPlugin
                     if (!StoreData(created, csvRecord, ""))
                         dataNotStored++;
 
-                    AddPipeEnd("node " + pipe.FromNodeId, pipe.FromNodeId, route[0], route[1] - route[0], pipe.DiameterMm);
-                    AddPipeEnd("node " + pipe.ToNodeId, pipe.ToNodeId, route[^1], route[^2] - route[^1], pipe.DiameterMm);
+                    AddPipeEnd("node " + pipe.FromNodeId, pipe.FromNodeId, route[0], route[1] - route[0], pipe.DiameterMm, created[0], true);
+                    AddPipeEnd("node " + pipe.ToNodeId, pipe.ToNodeId, route[^1], route[^2] - route[^1], pipe.DiameterMm, created[^1], false);
                     for (int k = 1; k + 1 < route.Count; k++)
                     {
-                        AddPipeEnd($"bend {i} {k}", null, route[k], route[k - 1] - route[k], pipe.DiameterMm);
-                        AddPipeEnd($"bend {i} {k}", null, route[k], route[k + 1] - route[k], pipe.DiameterMm);
+                        AddPipeEnd($"bend {i} {k}", null, route[k], route[k - 1] - route[k], pipe.DiameterMm, created[k - 1], false);
+                        AddPipeEnd($"bend {i} {k}", null, route[k], route[k + 1] - route[k], pipe.DiameterMm, created[k], true);
                     }
                 }
 
@@ -416,6 +417,7 @@ namespace C3DPlugin
                 // --- Fittings where the new pipes meet ---
                 int fittingsCreated = 0;
                 int fittingsSkipped = 0;
+                int fittingsNotConnected = 0;
                 int straightJoints = 0;
                 int joinsExisting = 0;
                 var toPlace = new List<Joint>();
@@ -459,7 +461,10 @@ namespace C3DPlugin
                     if (!fittingId.IsNull)
                     {
                         fittingsCreated++;
-                        TryRotateFitting(fittingId, tr, joint.Directions, ed);
+                        bool connected = false;
+                        try { connected = TryConnectFitting(fittingId, tr, joint); }
+                        catch { }
+                        if (!connected) fittingsNotConnected++;
                     }
                     else if (straight) straightJoints++;
                     else fittingsSkipped++;
@@ -504,6 +509,8 @@ namespace C3DPlugin
                     $"Existing pipes updated: {pipeUpdated}"
                 };
                 summary.Add($"Fittings created: {fittingsCreated}");
+                if (fittingsNotConnected > 0)
+                    summary.Add($"Fittings not connected to all their pipes, please check: {fittingsNotConnected}");
                 if (fittingsSkipped > 0)
                     summary.Add($"Fittings skipped, no matching part: {fittingsSkipped}");
                 if (straightJoints > 0)
@@ -555,7 +562,7 @@ namespace C3DPlugin
                     {
                         var pipe = tr.GetObject(id, OpenMode.ForRead);
                         if (PropertyExtractor.TryGetStartPoint(pipe, out var start) && PropertyExtractor.TryGetEndPoint(pipe, out var end))
-                            length += NetworkReader.GetDrawnLength(pipe, start, end);
+                            length += NetworkReader.GetDrawnLength(pipe, tr, start, end);
                     }
                     foreach (var id in pieces)
                         PropertySetManager.SetDrawnLength(id, propSetDefId, tr, length);
@@ -594,6 +601,7 @@ namespace C3DPlugin
             public string NodeId; // null at a bend inside a pipe
             public readonly List<double> Diameters = new List<double>(); // mm, one per direction
             public readonly List<Vector3d> Directions = new List<Vector3d>();
+            public readonly List<(ObjectId Id, bool AtStart)> Pipes = new List<(ObjectId, bool)>();
         }
 
         private static double ParseCsvDouble(string s) =>
@@ -1251,109 +1259,46 @@ namespace C3DPlugin
             }
         }
 
-        private static void TryRotateFitting(ObjectId fittingId, Transaction tr, List<Vector3d> pipeDirections, Editor ed)
+        /// <summary>
+        /// Joins the pipes to a fitting. Civil 3D turns the fitting to suit and trims the pipes to its ends.
+        /// Returns false if any pipe could not be joined; that pipe keeps its full length.
+        /// </summary>
+        private static bool TryConnectFitting(ObjectId fittingId, Transaction tr, Joint joint)
         {
-            if (fittingId.IsNull || pipeDirections == null || pipeDirections.Count < 2)
-                return;
+            if (tr.GetObject(fittingId, OpenMode.ForWrite) is not PressureFitting fitting) return false;
 
-            // Calculate the rotation angle based on connecting pipe directions.
-            // Project all directions to XY plane for rotation calculation.
-            var xyDirs = pipeDirections
-                .Select(d => new Vector2d(d.X, d.Y))
-                .Where(d => d.Length > 1e-6)
-                .Select(d => d / d.Length) // normalize
-                .ToList();
-
-            if (xyDirs.Count < 2)
-                return;
-
-            double rotationAngle;
-
-            if (xyDirs.Count == 2)
+            foreach (int[] order in FittingPorts.Orders(joint.Directions.Select(d => (d.X, d.Y, d.Z)).ToList()))
             {
-                // Elbow: align with the bisector of the two pipe directions
-                // The fitting's "run" aligns with the first pipe direction
-                rotationAngle = Math.Atan2(xyDirs[0].Y, xyDirs[0].X);
-            }
-            else if (xyDirs.Count == 3)
-            {
-                // Tee: find the two most "straight" pipes (most opposite = dot product closest to -1)
-                // Those form the run; the third is the branch.
-                double bestDot = 2.0;
-                int runA = 0, runB = 1;
-                for (int i = 0; i < xyDirs.Count; i++)
+                var joined = new List<(int Port, PressurePipe Pipe, bool AtStart, Point3d Before)>();
+                bool wrongPort = false;
+                for (int port = 0; port < Math.Min(order.Length, fitting.ConnectionCount); port++)
                 {
-                    for (int j = i + 1; j < xyDirs.Count; j++)
-                    {
-                        double dot = xyDirs[i].X * xyDirs[j].X + xyDirs[i].Y * xyDirs[j].Y;
-                        if (dot < bestDot) // most negative = most opposite
-                        {
-                            bestDot = dot;
-                            runA = i;
-                            runB = j;
-                        }
-                    }
+                    var (pipeId, atStart) = joint.Pipes[order[port]];
+                    var pipe = (PressurePipe)tr.GetObject(pipeId, OpenMode.ForWrite);
+                    var before = atStart ? pipe.StartPoint : pipe.EndPoint;
+                    try { fitting.ConnectToPipe(port, pipeId, atStart ? 0 : 1); }
+                    catch { continue; } // for example, the pipe is shorter than the fitting
+
+                    joined.Add((port, pipe, atStart, before));
                 }
 
-                // Align rotation with the run direction (use runA's angle)
-                rotationAngle = Math.Atan2(xyDirs[runA].Y, xyDirs[runA].X);
-            }
-            else
-            {
-                // Cross (4+): find a pair of most-opposite pipes for the primary run
-                double bestDot = 2.0;
-                int runA = 0;
-                for (int i = 0; i < xyDirs.Count; i++)
+                // A pipe on the wrong port gets its end moved to the wrong side of the fitting.
+                foreach (var (port, pipe, atStart, _) in joined)
                 {
-                    for (int j = i + 1; j < xyDirs.Count; j++)
-                    {
-                        double dot = xyDirs[i].X * xyDirs[j].X + xyDirs[i].Y * xyDirs[j].Y;
-                        if (dot < bestDot)
-                        {
-                            bestDot = dot;
-                            runA = i;
-                        }
-                    }
+                    var moved = (atStart ? pipe.StartPoint : pipe.EndPoint) - joint.Point;
+                    if (moved.Length > 1e-6 && moved.GetAngleTo(joint.Directions[order[port]]) > Math.PI / 4)
+                        wrongPort = true;
                 }
+                if (!wrongPort) return joined.Count == joint.Pipes.Count;
 
-                rotationAngle = Math.Atan2(xyDirs[runA].Y, xyDirs[runA].X);
-            }
-
-            // Apply rotation to the fitting object
-            try
-            {
-                var fittingObj = tr.GetObject(fittingId, OpenMode.ForWrite);
-                if (fittingObj == null) return;
-
-                // Try direct Rotation property
-                var rotProp = fittingObj.GetType().GetProperty("Rotation", BindingFlags.Instance | BindingFlags.Public);
-                if (rotProp != null && rotProp.CanWrite && rotProp.PropertyType == typeof(double))
+                foreach (var (port, pipe, atStart, before) in joined)
                 {
-                    rotProp.SetValue(fittingObj, rotationAngle, null);
-                    return;
-                }
-
-                // Try setting rotation via TransformBy with a rotation matrix
-                var transformMethod = fittingObj.GetType().GetMethod("TransformBy", BindingFlags.Instance | BindingFlags.Public);
-                if (transformMethod != null)
-                {
-                    var position = Point3d.Origin;
-                    // Get the fitting's position
-                    var posProp = fittingObj.GetType().GetProperty("Position", BindingFlags.Instance | BindingFlags.Public);
-                    if (posProp != null)
-                    {
-                        var posVal = posProp.GetValue(fittingObj, null);
-                        if (posVal is Point3d pt) position = pt;
-                    }
-
-                    var rotMatrix = Matrix3d.Rotation(rotationAngle, Vector3d.ZAxis, position);
-                    transformMethod.Invoke(fittingObj, new object[] { rotMatrix });
+                    fitting.DisconnectAt(port);
+                    if (atStart) pipe.StartPoint = before;
+                    else pipe.EndPoint = before;
                 }
             }
-            catch
-            {
-                // Rotation failed - fitting stays at default orientation
-            }
+            return false;
         }
 
         private static bool TryCreatePipe(ObjectId networkId, Transaction tr, PressurePartSize partSize, Point3d startPt, Point3d endPt, Editor ed, out ObjectId pipeId)

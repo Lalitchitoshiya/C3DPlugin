@@ -279,36 +279,32 @@ USER types WSPRO_IMPORT_PRESSURE
 │  │  │  └──────────────────────────────────────────────┘   │  │
 │  │  │                                                     │  │
 │  │  │  Track node connections (for fitting placement)     │  │
-│  │  │  Track pipe directions (for fitting rotation)       │  │
+│  │  │  Track pipe directions (for fitting connection)     │  │
 │  │  │                                                     │  │
 │  │  └── Next pipe...                                      │  │
 │  └────────────────────────────────────────────────────────┘  │
 │                                                              │
 │  ┌────────────────────────────────────────────────────────┐  │
-│  │  FITTING PLACEMENT (conditional)                       │  │
+│  │  FITTING PLACEMENT                                     │  │
 │  │                                                        │  │
-│  │  if (isNewNetwork == true)                             │  │
-│  │  │  → Fresh import, no fittings exist                  │  │
+│  │  Check parts list for fitting families                 │  │
+│  │  → TryAutoAddFittingsFromCatalog() if missing          │  │
+│  │                                                        │  │
+│  │  For each place where 2+ NEW pipes meet:               │  │
+│  │  ├── TryFindFittingPartSize()                          │  │
+│  │  │   2 pipes → Elbow (or Coupling if straight)         │  │
+│  │  │   3 pipes → Tee or Wye                              │  │
+│  │  │   4 pipes → Cross                                   │  │
 │  │  │                                                     │  │
-│  │  │  Check parts list for fitting families              │  │
-│  │  │  → TryAutoAddFittingsFromCatalog() if missing       │  │
+│  │  ├── TryAddFitting(networkId, point, fittingSize)      │  │
+│  │  │   → network.AddFitting(Point3d, PressurePartSize)   │  │
 │  │  │                                                     │  │
-│  │  │  For each junction node (2+ pipes):                 │  │
-│  │  │  ├── TryFindFittingPartSize()                       │  │
-│  │  │  │   2 pipes → Elbow    ("elbow","bend")            │  │
-│  │  │  │   3 pipes → Tee      ("tee","t-piece")           │  │
-│  │  │  │   4 pipes → Cross    ("cross")                   │  │
-│  │  │  │                                                  │  │
-│  │  │  ├── TryAddFitting(networkId, point, fittingSize)   │  │
-│  │  │  │   → network.AddFitting(Point3d, PressurePartSize)│  │
-│  │  │  │                                                  │  │
-│  │  │  └── TryRotateFitting(fittingId, directions)        │  │
-│  │  │      → calculates rotation from pipe vectors        │  │
-│  │  │      → sets Rotation property or TransformBy()      │  │
-│  │  │                                                     │  │
-│  │  else (isNewNetwork == false)                          │  │
-│  │     → Re-import, fittings already exist                │  │
-│  │     → "Skipping fitting placement"                     │  │
+│  │  └── TryConnectFitting(fittingId, joint)               │  │
+│  │      → fitting.ConnectToPipe() for each pipe           │  │
+│  │      → Civil 3D turns the fitting, trims the pipes     │  │
+│  │                                                        │  │
+│  │  Places that already have pipes are left alone         │  │
+│  │  and counted in the summary.                           │  │
 │  └────────────────────────────────────────────────────────┘  │
 │                                                              │
 │  COMMIT TRANSACTION                                          │
@@ -329,10 +325,10 @@ CIVIL 3D DRAWING NOW CONTAINS:
 │  USER clicks any pipe → Properties palette shows:           │
 │  ┌────────────────────────────────────────┐                 │
 │  │ WSPro Simulation Results               │                 │
-│  │  Max Pressure:    48.87 bar            │                 │
+│  │  Max Pressure:    48.87 m              │                 │
 │  │  Max Velocity:    0.83 m/s             │                 │
-│  │  Surge Max:       48.59 bar            │                 │
-│  │  Surge Min:       26.86 bar            │                 │
+│  │  Surge Max:       48.59 m              │                 │
+│  │  Surge Min:       26.86 m              │                 │
 │  │  Pressure Class:  PN16                │                 │
 │  │  PN Class:        PN64                │                 │
 │  │  Velocity Flag:   OK                  │                 │

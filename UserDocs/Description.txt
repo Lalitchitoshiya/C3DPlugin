@@ -1,5 +1,5 @@
 WS PRO PLUGIN FOR CIVIL 3D 2026
-Version 1.2.0
+Version 1.3.0
 ===============================================================
 
 WHAT IT DOES
@@ -21,7 +21,7 @@ MAIN FEATURES
 -------------
 - Draws pipes at the correct position, level and diameter.
 - Places elbows, tees and crosses where the parts list has a
-  matching part.
+  matching part, and connects them to the pipes.
 - Draws pipes that have bends, using the VERTICES column.
 - Stores the WS Pro results on each pipe, such as pressure, velocity
   and surge. You can see them in the Properties palette.
@@ -44,9 +44,11 @@ REQUIREMENTS
 
 KNOWN LIMITS
 ------------
-- Fittings are placed in the right position but are not connected to
-  the pipes. If you move a pipe, check its fittings. The export
-  summary shows "Fittings: 0" for these networks.
+- A fitting cannot be connected where the pipes meet at an angle it
+  does not suit, or where a pipe is shorter than the fitting. The
+  import summary counts these so that you can check them.
+- Fittings drawn by version 1.2.0 or earlier stay unconnected. Import
+  into a new network to get connected fittings.
 - Importing again does not move or resize pipes that are already
   drawn. Differences are listed in the summary instead.
 - Reducers are not placed where the pipe size changes on a straight

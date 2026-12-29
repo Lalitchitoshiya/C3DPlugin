@@ -187,6 +187,33 @@ namespace C3DPlugin
         }
     }
 
+    public static class FittingPorts
+    {
+        /// <summary>
+        /// Orders in which to join pipes to the ports of a fitting, best first. A tee has its straight run on
+        /// the first two ports and its branch on the third, so the two most opposite pipes come first.
+        /// </summary>
+        public static List<int[]> Orders(IReadOnlyList<(double X, double Y, double Z)> directions)
+        {
+            var all = Enumerable.Range(0, directions.Count).ToArray();
+            if (all.Length < 3) return new List<int[]> { all };
+
+            var (a, b) = all.SelectMany(i => all.Where(j => j > i).Select(j => (i, j)))
+                .OrderBy(p => Cosine(directions[p.i], directions[p.j])).First();
+            var rest = all.Where(i => i != a && i != b).ToArray();
+            var orders = new List<int[]> { new[] { a, b }.Concat(rest).ToArray() };
+            // Some crosses number their ports around the fitting instead.
+            if (rest.Length == 2) orders.Add(new[] { a, rest[0], b, rest[1] });
+            return orders;
+        }
+
+        private static double Cosine((double X, double Y, double Z) p, (double X, double Y, double Z) q)
+        {
+            double lengths = Math.Sqrt((p.X * p.X + p.Y * p.Y + p.Z * p.Z) * (q.X * q.X + q.Y * q.Y + q.Z * q.Z));
+            return lengths > 0 ? (p.X * q.X + p.Y * q.Y + p.Z * q.Z) / lengths : 1;
+        }
+    }
+
     public static class MaterialCodes
     {
         private static readonly (string Code, Regex Pattern)[] Known =

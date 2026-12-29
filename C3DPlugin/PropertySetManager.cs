@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -25,10 +26,10 @@ namespace C3DPlugin
         private static readonly (string Name, bool IsDouble, string Desc)[] PropertyDefs =
         {
             ("Pipe ID",          false, "WSPro Pipe identifier"),
-            ("Max Pressure",     true,  "Maximum pressure (bar)"),
+            ("Max Pressure",     true,  "Maximum pressure, in the units exported from WS Pro (normally metres)"),
             ("Max Velocity",     true,  "Maximum velocity (m/s)"),
-            ("Surge Max",        true,  "Maximum surge pressure (bar)"),
-            ("Surge Min",        true,  "Minimum surge pressure (bar)"),
+            ("Surge Max",        true,  "Maximum surge pressure, in the units exported from WS Pro (normally metres)"),
+            ("Surge Min",        true,  "Minimum surge pressure, in the units exported from WS Pro (normally metres)"),
             ("Pressure Class",   false, "Pressure class (PN rating)"),
             ("Roughness",        true,  "Pipe roughness coefficient"),
             ("Velocity Flag",    false, "Velocity check result"),
@@ -176,9 +177,18 @@ namespace C3DPlugin
                 var definitions = def.GetType().GetProperty("Definitions").GetValue(def, null);
                 var indexOf = definitions.GetType().GetMethod("IndexOf", new[] { typeof(string) });
                 var missing = PropertyDefs.Where(p => (int)indexOf.Invoke(definitions, new object[] { p.Name }) < 0).ToList();
-                if (missing.Count == 0) return;
+
+                // Older versions described the pressures as bar.
+                var outdated = PropertyDefs.Except(missing)
+                    .Select(p => (Item: ((IList)definitions)[(int)indexOf.Invoke(definitions, new object[] { p.Name })], p.Desc))
+                    .Where(p => p.Item.GetType().GetProperty("Description")?.GetValue(p.Item, null) as string != p.Desc).ToList();
+                if (missing.Count == 0 && outdated.Count == 0) return;
 
                 def.UpgradeOpen();
+                foreach (var (item, desc) in outdated)
+                    TrySet(item, "Description", desc);
+                if (missing.Count == 0) return;
+
                 var propDefType = _aecPropAsm.GetTypes().First(t =>
                     t.Name == "PropertyDefinition" && !t.IsAbstract && t.Namespace != null && t.Namespace.Contains("PropertyData"));
                 var dataType = propDefType.GetProperty("DataType");

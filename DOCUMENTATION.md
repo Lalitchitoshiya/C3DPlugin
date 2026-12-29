@@ -252,8 +252,8 @@ The largest module. Handles the complete import pipeline.
 | Network choice | `NetworkPicker.TryPick()` | Uses the only network, or asks if there are several |
 | Network Creation | `TryCreatePressureNetwork()` | Creates new network + sets `isNewNetwork = true` |
 | Pipe Creation | `TryCreatePipe()` | `AddLinePipe(LineSegment3d, PressurePartSize)` with fallback |
-| Fitting Placement | `TryAddFitting()` | Conditional: runs only when `isNewNetwork == true` |
-| Fitting Rotation | `TryRotateFitting()` | Aligns fitting with pipe directions via vector math |
+| Fitting Placement | `TryAddFitting()` | Runs where two or more new pipes meet |
+| Fitting Connection | `TryConnectFitting()` | Joins the pipes to the fitting; Civil 3D turns it and trims the pipes |
 | Fitting Auto-Add | `TryAutoAddFittingsFromCatalog()` | 4-strategy catalog discovery and part addition |
 | Diameter Matching | `TryFindPipePartSize()` | Fuzzy matching with unit conversion (mm/inches/meters) |
 | Fitting Selection | `TryFindFittingPartSize()` | Matches by connection count + diameter + keyword |
@@ -514,12 +514,16 @@ A fitting is placed where two or more **new** pipes meet, whether or not the net
 | 3 pipes | Tee | "tee", "reducing tee", "t-piece" |
 | 4+ pipes | Cross | "cross" |
 
-### Fitting Rotation
+### Fitting Connection
 
-After placement, fittings are rotated to align with connecting pipes:
-- **Elbow:** Aligns with first pipe direction
-- **Tee:** Finds two most-opposite pipes (run axis), third is branch
-- **Cross:** Finds most-opposite pair for primary axis
+After placement, each pipe is joined to a port with `PressureFitting.ConnectToPipe`. Civil 3D then turns the fitting to suit and trims the pipe ends:
+- **Elbow:** pipes go on ports 0 and 1
+- **Tee:** the two most opposite pipes (the run) go on ports 0 and 1, the branch on port 2
+- **Cross:** the same, and if that does not fit, ports numbered around the fitting
+
+If a pipe ends up more than 45 degrees out of line, the connections are undone and the fitting is counted in the summary. A pipe shorter than the fitting is left unconnected.
+
+`Length2DCenterToCenter` stops at the trimmed pipe ends, so `NetworkReader.GetDrawnLength` adds the part inside the fittings.
 
 ### Fitting-Based Node Generation (Export)
 
