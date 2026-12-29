@@ -27,21 +27,19 @@ namespace C3DPlugin
             public double X, Y, Z;
         }
 
-        public static List<WsproCsvRecord> ReadNetwork(Editor ed, Transaction tr, out int pipeCount, out int fittingCount, out List<ExportNode> exportNodes)
+        /// <summary>
+        /// Reads one network. Entry i of <paramref name="pipeEntityIds"/> holds the drawn pipes behind record i;
+        /// there are several when the WS Pro pipe has bends.
+        /// </summary>
+        public static List<WsproCsvRecord> ReadNetwork(Editor ed, Transaction tr, ObjectId networkId, out int fittingCount,
+            out List<ExportNode> exportNodes, out List<List<ObjectId>> pipeEntityIds, out int unreadable)
         {
+            pipeEntityIds = new List<List<ObjectId>>();
             exportNodes = new List<ExportNode>();
-            pipeCount = 0;
             fittingCount = 0;
+            unreadable = 0;
 
-            var civilDoc = CivilApplication.ActiveDocument;
-            if (civilDoc == null)
-            {
-                ed.WriteMessage("\nNo active Civil 3D document.");
-                return new List<WsproCsvRecord>();
-            }
-
-            // Find pressure pipe network
-            if (!TryGetNetworkId(civilDoc, tr, ed, out ObjectId networkId))
+            if (networkId.IsNull)
             {
                 ed.WriteMessage("\nNo pressure pipe network found in drawing.");
                 return new List<WsproCsvRecord>();
@@ -56,124 +54,158 @@ namespace C3DPlugin
 
             ed.WriteMessage($"\nReading network: {GetNetworkName(netObj)}");
 
-            // Collect all pipe data
-            var rawPipes = ReadPipes(netObj, tr, ed);
-            pipeCount = rawPipes.Count;
+            var drawnPipes = ReadPipes(netObj, tr, ed, out unreadable);
+            if (unreadable > 0)
+                ed.WriteMessage($"\n{unreadable} pipes could not be read.");
 
-            // Build fitting-based node map: FittingObjectId → (nodeId, position)
-            // Fittings become EPANET nodes. Pipes connect to fitting nodes.
-            var fittingNodeMap = new Dictionary<ObjectId, (int NodeId, Point3d Position)>();
-            int nextNodeId = 1;
-
-            // Collect all fitting IDs referenced by pipes
-            var allFittingIds = new HashSet<ObjectId>();
-            foreach (var pipe in rawPipes)
+            var drawnRecords = drawnPipes.Select(pipe =>
             {
-                if (!pipe.StartFittingId.IsNull) allFittingIds.Add(pipe.StartFittingId);
-                if (!pipe.EndFittingId.IsNull) allFittingIds.Add(pipe.EndFittingId);
+                var r = new WsproCsvRecord { PipeStatus = "open" };
+                PropertySetManager.ReadValues(pipe.EntityId, tr, r);
+                return r;
+            }).ToList();
+
+            // Join the straight pieces of a pipe with bends back into one pipe.
+            var rawPipes = new List<RawPipe>();
+            var records = new List<WsproCsvRecord>();
+            var storedEnds = new List<(string Us, string Ds)>();
+            foreach (var group in PipeSegments.Group(drawnRecords
+                         .Select(r => ($"{r.StoredUsId}|{r.StoredDsId}|{r.PipeId}", r.Segment)).ToList()))
+            {
+                var first = drawnPipes[group[0]];
+                var last = drawnPipes[group[^1]];
+                var record = drawnRecords[group[0]];
+                for (int i = 0; i < group.Length; i++)
+                {
+                    var piece = drawnPipes[group[i]];
+                    record.Bends.AddRange(piece.CurvePoints);
+                    if (i == group.Length - 1) break;
+
+                    var joint = piece.EndPoint;
+                    try
+                    {
+                        if (!piece.EndFittingId.IsNull &&
+                            PropertyExtractor.TryGetPosition(tr.GetObject(piece.EndFittingId, OpenMode.ForRead), out var pos))
+                            joint = pos;
+                    }
+                    catch { }
+                    record.Bends.Add(new XY(joint.X, joint.Y));
+                }
+
+                // A leftover piece of a broken set only knows the node at its outer end, and the
+                // stored length was for the whole pipe.
+                string us = record.StoredUsId, ds = record.StoredDsId;
+                if (group.Length == 1 && PipeSegments.TryParse(record.Segment, out int index, out int count))
+                {
+                    if (index > 0) us = "";
+                    if (index < count - 1) ds = "";
+                    record.StoredLength = "";
+                }
+
+                record.DrawnLength = group.Sum(g => drawnPipes[g].Length);
+                records.Add(record);
+                storedEnds.Add((us, ds));
+                pipeEntityIds.Add(group.Select(g => drawnPipes[g].EntityId).ToList());
+                rawPipes.Add(new RawPipe
+                {
+                    StartPoint = first.StartPoint, StartFittingId = first.StartFittingId,
+                    EndPoint = last.EndPoint, EndFittingId = last.EndFittingId,
+                    DiameterMm = first.DiameterMm, Material = first.Material, Length = record.DrawnLength
+                });
             }
 
-            // Resolve each fitting to a position and assign a node ID
-            foreach (var fitId in allFittingIds)
+            // Nodes: one per fitting, plus one per loose pipe end.
+            var nodes = new List<ExportNode>();
+            var claims = new List<NodeClaim>();
+            var fittingNodes = new Dictionary<ObjectId, int>();
+            var orphanNodes = new Dictionary<int, Point3d>();
+
+            int AddNode(Point3d p)
+            {
+                nodes.Add(new ExportNode { X = p.X, Y = p.Y, Z = p.Z });
+                claims.Add(new NodeClaim { X = p.X, Y = p.Y });
+                return nodes.Count - 1;
+            }
+
+            foreach (var fitId in rawPipes.SelectMany(p => new[] { p.StartFittingId, p.EndFittingId })
+                                          .Where(id => !id.IsNull).Distinct())
             {
                 try
                 {
                     var fitObj = tr.GetObject(fitId, OpenMode.ForRead);
                     if (fitObj != null && PropertyExtractor.TryGetPosition(fitObj, out var pos))
-                        fittingNodeMap[fitId] = (nextNodeId++, pos);
+                        fittingNodes[fitId] = AddNode(pos);
                 }
                 catch { }
             }
 
-            fittingCount = fittingNodeMap.Count;
-            ed.WriteMessage($"\nFound {pipeCount} pipes, {fittingCount} fittings as nodes.");
+            fittingCount = fittingNodes.Count;
+            ed.WriteMessage($"\nFound {rawPipes.Count} pipes, {fittingCount} fittings as nodes.");
 
-            // For pipe endpoints with no fitting (dead ends), use spatial clustering
-            var orphanNodeMap = new Dictionary<int, Point3d>();
-
-            // Build WsproCsvRecords
-            var records = new List<WsproCsvRecord>();
-            foreach (var pipe in rawPipes)
+            int NodeAt(ObjectId fittingId, Point3d pipeEnd)
             {
-                // Resolve start node: fitting position if available, else pipe endpoint
-                string usId;
-                Point3d usPoint;
-                if (!pipe.StartFittingId.IsNull && fittingNodeMap.TryGetValue(pipe.StartFittingId, out var startNode))
+                if (!fittingId.IsNull && fittingNodes.TryGetValue(fittingId, out int node))
+                    return node;
+                foreach (var kvp in orphanNodes)
                 {
-                    usId = startNode.NodeId.ToString();
-                    usPoint = startNode.Position;
+                    if (Distance2D(pipeEnd, kvp.Value) < NodeTolerance)
+                        return kvp.Key;
                 }
-                else
-                {
-                    int orphanId = FindOrCreateOrphanNode(pipe.StartPoint, orphanNodeMap, ref nextNodeId);
-                    usId = orphanId.ToString();
-                    usPoint = pipe.StartPoint;
-                }
-
-                // Resolve end node: fitting position if available, else pipe endpoint
-                string dsId;
-                Point3d dsPoint;
-                if (!pipe.EndFittingId.IsNull && fittingNodeMap.TryGetValue(pipe.EndFittingId, out var endNode))
-                {
-                    dsId = endNode.NodeId.ToString();
-                    dsPoint = endNode.Position;
-                }
-                else
-                {
-                    int orphanId = FindOrCreateOrphanNode(pipe.EndPoint, orphanNodeMap, ref nextNodeId);
-                    dsId = orphanId.ToString();
-                    dsPoint = pipe.EndPoint;
-                }
-
-                var record = new WsproCsvRecord
-                {
-                    UsId = usId,
-                    DsId = dsId,
-                    UsX = WsproCsvRecord.FmtCoord(usPoint.X),
-                    UsY = WsproCsvRecord.FmtCoord(usPoint.Y),
-                    DsX = WsproCsvRecord.FmtCoord(dsPoint.X),
-                    DsY = WsproCsvRecord.FmtCoord(dsPoint.Y),
-                    ElevationUs = WsproCsvRecord.Fmt(usPoint.Z),
-                    ElevationDs = WsproCsvRecord.Fmt(dsPoint.Z),
-                    Diameter = WsproCsvRecord.Fmt(pipe.DiameterMm, 0),
-                    Length = WsproCsvRecord.Fmt(pipe.Length),
-                    Material = pipe.Material,
-                    PipeId = "1",
-                    PipeStatus = "open",
-                    Vertices = $"{WsproCsvRecord.FmtCoord(usPoint.X)} {WsproCsvRecord.FmtCoord(usPoint.Y)}|{WsproCsvRecord.FmtCoord(dsPoint.X)} {WsproCsvRecord.FmtCoord(dsPoint.Y)}",
-                    UsIl = WsproCsvRecord.Fmt(usPoint.Z - (pipe.DiameterMm / 2000.0)),
-                    DsIl = WsproCsvRecord.Fmt(dsPoint.Z - (pipe.DiameterMm / 2000.0)),
-                };
-
-                if (!pipe.EntityId.IsNull)
-                    PropertySetManager.ReadValues(pipe.EntityId, tr, record);
-
-                records.Add(record);
+                int added = AddNode(pipeEnd);
+                orphanNodes[added] = pipeEnd;
+                return added;
             }
 
-            // Build export nodes from fittings + dead-end nodes
-            foreach (var kvp in fittingNodeMap.OrderBy(k => k.Value.NodeId))
+            var ends = new List<(int Us, int Ds)>();
+            for (int i = 0; i < rawPipes.Count; i++)
             {
-                exportNodes.Add(new ExportNode
-                {
-                    Id = kvp.Value.NodeId.ToString(),
-                    X = kvp.Value.Position.X,
-                    Y = kvp.Value.Position.Y,
-                    Z = kvp.Value.Position.Z
-                });
-            }
-            foreach (var kvp in orphanNodeMap.OrderBy(k => k.Key))
-            {
-                exportNodes.Add(new ExportNode
-                {
-                    Id = kvp.Key.ToString(),
-                    X = kvp.Value.X,
-                    Y = kvp.Value.Y,
-                    Z = kvp.Value.Z
-                });
+                var pipe = rawPipes[i];
+                var end = (Us: NodeAt(pipe.StartFittingId, pipe.StartPoint), Ds: NodeAt(pipe.EndFittingId, pipe.EndPoint));
+                ends.Add(end);
+                claims[end.Us].StoredIds.Add(storedEnds[i].Us);
+                claims[end.Ds].StoredIds.Add(storedEnds[i].Ds);
             }
 
-            ed.WriteMessage($"\nGenerated {exportNodes.Count} nodes ({fittingNodeMap.Count} from fittings, {orphanNodeMap.Count} dead-ends).");
+            var nodeIds = NodeIdAssigner.Assign(claims);
+            for (int i = 0; i < nodes.Count; i++)
+                nodes[i].Id = nodeIds[i];
+
+            // Places that share an ID are one node, so they must share its position too.
+            exportNodes = nodes.GroupBy(n => n.Id).Select(g => g.First()).ToList();
+            var nodeById = exportNodes.ToDictionary(n => n.Id);
+
+            var suffixes = new HashSet<string>();
+            for (int i = 0; i < records.Count; i++)
+            {
+                var pipe = rawPipes[i];
+                var record = records[i];
+                var us = nodeById[nodeIds[ends[i].Us]];
+                var ds = nodeById[nodeIds[ends[i].Ds]];
+
+                record.UsId = us.Id;
+                record.DsId = ds.Id;
+                record.UsX = WsproCsvRecord.FmtCoord(us.X);
+                record.UsY = WsproCsvRecord.FmtCoord(us.Y);
+                record.DsX = WsproCsvRecord.FmtCoord(ds.X);
+                record.DsY = WsproCsvRecord.FmtCoord(ds.Y);
+                record.ElevationUs = WsproCsvRecord.Fmt(us.Z);
+                record.ElevationDs = WsproCsvRecord.Fmt(ds.Z);
+                record.Diameter = WsproCsvRecord.Fmt(pipe.DiameterMm, 0);
+                record.Length = PipeLengthRule.Choose(record.StoredLength, record.DrawnLengthAtImport, pipe.Length);
+                record.Material = pipe.Material;
+                record.Vertices = PipeRoute.Write(record.Bends.Prepend(new XY(us.X, us.Y)).Append(new XY(ds.X, ds.Y)));
+                record.UsIl = WsproCsvRecord.Fmt(us.Z - (pipe.DiameterMm / 2000.0));
+                record.DsIl = WsproCsvRecord.Fmt(ds.Z - (pipe.DiameterMm / 2000.0));
+
+                // WS Pro identifies a pipe by From node + To node + this suffix, so "1" is right
+                // unless another pipe joins the same two nodes.
+                string suffix = string.IsNullOrEmpty(record.PipeId) ? "1" : record.PipeId;
+                for (int n = 2; !suffixes.Add($"{us.Id}|{ds.Id}|{suffix}"); n++)
+                    suffix = n.ToString(CultureInfo.InvariantCulture);
+                record.PipeId = suffix;
+            }
+
+            ed.WriteMessage($"\nGenerated {exportNodes.Count} nodes ({fittingNodes.Count} fittings, {orphanNodes.Count} loose pipe ends).");
 
             return records;
         }
@@ -190,12 +222,14 @@ namespace C3DPlugin
             public double DiameterMm;
             public double Length;
             public string Material;
+            public List<XY> CurvePoints = new();
         }
 
         // ── Read pipes from network ──
 
-        private static List<RawPipe> ReadPipes(DBObject network, Transaction tr, Editor ed)
+        private static List<RawPipe> ReadPipes(DBObject network, Transaction tr, Editor ed, out int unreadable)
         {
+            unreadable = 0;
             var pipes = new List<RawPipe>();
 
             // Try multiple known property/method names for pipe IDs
@@ -230,18 +264,20 @@ namespace C3DPlugin
                 try
                 {
                     var pipeObj = tr.GetObject(pipeId, OpenMode.ForRead);
-                    if (pipeObj == null) continue;
+                    if (pipeObj == null) { unreadable++; continue; }
 
-                    if (!PropertyExtractor.TryGetStartPoint(pipeObj, out var startPt)) continue;
-                    if (!PropertyExtractor.TryGetEndPoint(pipeObj, out var endPt)) continue;
+                    if (!PropertyExtractor.TryGetStartPoint(pipeObj, out var startPt) ||
+                        !PropertyExtractor.TryGetEndPoint(pipeObj, out var endPt))
+                    {
+                        unreadable++;
+                        continue;
+                    }
 
                     PropertyExtractor.TryGetDiameter(pipeObj, tr, out double dia);
+                    PropertyExtractor.TryGetDouble(pipeObj, "NominalDiameter", out double nominal);
                     string material = PropertyExtractor.GetMaterialCode(pipeObj, tr);
 
-                    // Get center-to-center length (preferred for EPANET)
-                    PropertyExtractor.TryGetDouble(pipeObj, "Length2DCenterToCenter", out double lenC2C);
-                    PropertyExtractor.TryGetLength(pipeObj, out double len);
-                    double finalLen = lenC2C > 0 ? lenC2C : (len > 0 ? len : startPt.DistanceTo(endPt));
+                    double finalLen = GetDrawnLength(pipeObj, startPt, endPt);
 
                     // Get fitting IDs at each end
                     ObjectId startFitId = ObjectId.Null;
@@ -276,114 +312,24 @@ namespace C3DPlugin
                         EndPoint = endPt,
                         StartFittingId = startFitId,
                         EndFittingId = endFitId,
-                        DiameterMm = dia < 10 ? dia * 1000 : dia,
+                        DiameterMm = DiameterRule.ToMm(nominal, dia),
+                        CurvePoints = GetCurvePoints(pipeObj, startPt, endPt),
                         Length = finalLen,
                         Material = material
                     });
                 }
-                catch { }
+                catch { unreadable++; }
             }
 
             return pipes;
         }
 
-        // ── Read fitting positions from network ──
-
-        private static List<Point3d> ReadFittingPositions(DBObject network, Transaction tr, Editor ed)
+        /// <summary>Drawn length, centre to centre of the fittings where Civil 3D provides it.</summary>
+        public static double GetDrawnLength(DBObject pipe, Point3d start, Point3d end)
         {
-            var positions = new List<Point3d>();
-
-            var fittingIds = GetObjectIdCollection(network, "FittingIds", "GetFittingIds");
-            if (fittingIds == null)
-                fittingIds = ProbeForObjectIds(network, tr, "Fitting");
-
-            if (fittingIds == null || fittingIds.Count == 0)
-                return positions;
-
-            foreach (ObjectId fId in fittingIds)
-            {
-                if (fId.IsNull) continue;
-                try
-                {
-                    var fObj = tr.GetObject(fId, OpenMode.ForRead);
-                    if (fObj != null && PropertyExtractor.TryGetPosition(fObj, out var pos))
-                        positions.Add(pos);
-                }
-                catch { }
-            }
-
-            return positions;
-        }
-
-        // ── Orphan node handling (dead-end pipe endpoints with no fitting) ──
-
-        private static int FindOrCreateOrphanNode(Point3d point, Dictionary<int, Point3d> orphanMap, ref int nextId)
-        {
-            // Check if an existing orphan node is close enough
-            foreach (var kvp in orphanMap)
-            {
-                if (Distance2D(point, kvp.Value) < NodeTolerance)
-                    return kvp.Key;
-            }
-
-            // Create new orphan node
-            int id = nextId++;
-            orphanMap[id] = point;
-            return id;
-        }
-
-        // ── Node ID generation via spatial clustering (kept for backward compat) ──
-
-        private static Dictionary<int, Point3d> BuildNodeMap(List<RawPipe> pipes, List<Point3d> fittingPositions)
-        {
-            var allPoints = new List<Point3d>();
-
-            foreach (var pipe in pipes)
-            {
-                allPoints.Add(pipe.StartPoint);
-                allPoints.Add(pipe.EndPoint);
-            }
-
-            allPoints.AddRange(fittingPositions);
-
-            // Cluster points within tolerance
-            var clusters = new List<Point3d>(); // representative point for each cluster
-            foreach (var pt in allPoints)
-            {
-                bool found = false;
-                for (int i = 0; i < clusters.Count; i++)
-                {
-                    if (Distance2D(pt, clusters[i]) < NodeTolerance)
-                    {
-                        found = true;
-                        break;
-                    }
-                }
-
-                if (!found)
-                    clusters.Add(pt);
-            }
-
-            // Assign sequential integer IDs
-            var nodeMap = new Dictionary<int, Point3d>();
-            for (int i = 0; i < clusters.Count; i++)
-            {
-                nodeMap[i + 1] = clusters[i]; // IDs start at 1
-            }
-
-            return nodeMap;
-        }
-
-        private static string FindNodeId(Dictionary<int, Point3d> nodeMap, Point3d point)
-        {
-            foreach (var kvp in nodeMap)
-            {
-                if (Distance2D(point, kvp.Value) < NodeTolerance)
-                    return kvp.Key.ToString();
-            }
-
-            // Should not happen if BuildNodeMap was called with all points
-            return "0";
+            if (PropertyExtractor.TryGetDouble(pipe, "Length2DCenterToCenter", out double centers) && centers > 0)
+                return centers;
+            return PropertyExtractor.TryGetLength(pipe, out double len) ? len : start.DistanceTo(end);
         }
 
         private static double Distance2D(Point3d a, Point3d b)
@@ -493,37 +439,50 @@ namespace C3DPlugin
 
         // ── Helpers ──
 
-        private static bool TryGetNetworkId(CivilDocument civilDoc, Transaction tr, Editor ed, out ObjectId networkId)
+        /// <summary>All pressure networks in the active drawing.</summary>
+        public static List<(ObjectId Id, string Name, int PipeCount)> GetNetworks(Transaction tr)
         {
-            networkId = ObjectId.Null;
-
-            var pressureAsm = AppDomain.CurrentDomain
-                .GetAssemblies()
-                .FirstOrDefault(a => string.Equals(a.GetName().Name, "AeccPressurePipesMgd", StringComparison.OrdinalIgnoreCase));
-            if (pressureAsm == null) return false;
-
-            Type docExt = pressureAsm.GetType("Autodesk.Civil.ApplicationServices.CivilDocumentPressurePipesExtension", throwOnError: false);
-            if (docExt == null) return false;
-
-            var getIds = docExt.GetMethod("GetPressurePipeNetworkIds", BindingFlags.Public | BindingFlags.Static);
-            if (getIds == null) return false;
+            var networks = new List<(ObjectId, string, int)>();
+            var civilDoc = CivilApplication.ActiveDocument;
+            var docExt = AppDomain.CurrentDomain.GetAssemblies()
+                .FirstOrDefault(a => string.Equals(a.GetName().Name, "AeccPressurePipesMgd", StringComparison.OrdinalIgnoreCase))
+                ?.GetType("Autodesk.Civil.ApplicationServices.CivilDocumentPressurePipesExtension", throwOnError: false);
+            var getIds = docExt?.GetMethod("GetPressurePipeNetworkIds", BindingFlags.Public | BindingFlags.Static);
+            if (civilDoc == null || getIds == null) return networks;
 
             object result;
             try { result = getIds.Invoke(null, new object[] { civilDoc }); }
-            catch { return false; }
+            catch { return networks; }
 
-            if (result is not IEnumerable enumerable) return false;
-
-            foreach (var item in enumerable)
+            foreach (var id in ExtractObjectIds(result) ?? new List<ObjectId>())
             {
-                if (item is ObjectId netId && !netId.IsNull)
-                {
-                    networkId = netId;
-                    return true;
-                }
+                if (id.IsNull) continue;
+                var network = tr.GetObject(id, OpenMode.ForRead);
+                networks.Add((id, GetNetworkName(network), GetObjectIdCollection(network, "PipeIds", "GetPipeIds")?.Count ?? 0));
             }
+            return networks;
+        }
 
-            return false;
+        private static List<XY> GetCurvePoints(DBObject pipe, Point3d start, Point3d end)
+        {
+            try
+            {
+                if (pipe is not Autodesk.Civil.DatabaseServices.PressurePipe { IsCurve: true } curve)
+                    return new List<XY>();
+
+                double bulge = curve.Bulge;
+                // Where Civil 3D gives the true centre of the arc, it settles which side the curve is on.
+                var c = curve.CenterPointLocation;
+                double radius = Distance2D(c, start);
+                if (Math.Abs(bulge) < 1 && Math.Abs(radius - curve.HorizontalRadius) < 0.01 * radius &&
+                    Math.Abs(radius - Distance2D(c, end)) < 0.01 * radius)
+                {
+                    double side = (end.X - start.X) * (c.Y - start.Y) - (end.Y - start.Y) * (c.X - start.X);
+                    bulge = Math.CopySign(bulge, side);
+                }
+                return PipeRoute.CurvePoints(new XY(start.X, start.Y), new XY(end.X, end.Y), bulge);
+            }
+            catch { return new List<XY>(); }
         }
 
         private static void DumpNetworkMembers(DBObject network, Editor ed)

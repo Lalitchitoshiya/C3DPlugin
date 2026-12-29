@@ -1,0 +1,75 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="WS Pro Plugin for Civil 3D 2026" Manufacturer="WS Pro Plugin" Version="1.2.0"
+           UpgradeCode="5D0C6F3E-2B7A-4E19-8C54-A1F3D7E6B920" Scope="perUser">
+
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of the WS Pro Plugin is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- ACAD-9100 is Civil 3D; the suffix is the installed language. -->
+    <Property Id="CIVIL3D2026" Secure="yes">
+      <RegistrySearch Id="Civil3D409" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:409" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D809" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:809" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D407" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:407" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D40C" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:40C" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D410" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:410" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D40A" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:40A" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3DC0A" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:C0A" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D411" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:411" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D412" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:412" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D415" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:415" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D416" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:416" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D419" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:419" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D804" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:804" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D404" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:404" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D405" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:405" Name="ProductName" Type="raw" />
+      <RegistrySearch Id="Civil3D40E" Root="HKLM" Key="SOFTWARE\Autodesk\AutoCAD\R25.1\ACAD-9100:40E" Name="ProductName" Type="raw" />
+    </Property>
+    <Launch Condition="Installed OR CIVIL3D2026"
+            Message="Autodesk Civil 3D 2026 was not found on this computer. Install Civil 3D 2026 first, then run this installer again." />
+
+    <!-- Version 1.0.0 was installed for all users. Civil 3D trusts that folder, so it would keep loading silently. -->
+    <Property Id="OLDALLUSERSINSTALL">
+      <DirectorySearch Id="OldBundle" Path="[ProgramFiles64Folder]Autodesk\ApplicationPlugins\WSProPlugin.bundle\Contents" Depth="0">
+        <FileSearch Name="C3DPlugin.dll" />
+      </DirectorySearch>
+    </Property>
+    <Launch Condition="Installed OR NOT OLDALLUSERSINSTALL"
+            Message="An older version of the WS Pro Plugin is installed for all users. Uninstall it first in Windows Settings, Apps, then run this installer again." />
+
+    <!-- Civil 3D loads bundles from this folder at startup, but does not trust it. The plugin is not
+         signed, so Civil 3D asks the user: Always Load, Load Once or Do Not Load. -->
+    <StandardDirectory Id="AppDataFolder">
+      <Directory Id="AutodeskDir" Name="Autodesk">
+        <Directory Id="PluginsDir" Name="ApplicationPlugins">
+          <Directory Id="INSTALLFOLDER" Name="WSProPlugin.bundle">
+            <Component Id="PackageContents" Guid="B7A5F0D2-3C1E-4F68-9A47-2E8D6C5B1F03">
+              <File Source="PackageContents.xml" />
+              <RemoveFolder Id="RemoveBundle" Directory="INSTALLFOLDER" On="uninstall" />
+              <!-- Shared with other plugins; Windows Installer only removes these if they are empty. -->
+              <RemoveFolder Id="RemovePlugins" Directory="PluginsDir" On="uninstall" />
+              <RemoveFolder Id="RemoveAutodesk" Directory="AutodeskDir" On="uninstall" />
+              <RegistryValue Root="HKCU" Key="Software\WSProPlugin" Name="PackageContents" Type="integer" Value="1" KeyPath="yes" />
+            </Component>
+            <Directory Id="ContentsDir" Name="Contents">
+              <Component Id="PluginDll" Guid="4D9E2B81-6F07-4A3C-B5D8-91C7E0A2F64B">
+                <File Source="$(var.PluginDir)C3DPlugin.dll" />
+                <RemoveFolder Id="RemoveContents" Directory="ContentsDir" On="uninstall" />
+                <RegistryValue Root="HKCU" Key="Software\WSProPlugin" Name="PluginDll" Type="integer" Value="1" KeyPath="yes" />
+              </Component>
+            </Directory>
+          </Directory>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <!-- Welcome, confirm, progress, finish. The licence and folder pages are skipped. -->
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <UI>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="99" Condition="NOT Installed" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="99" Condition="NOT Installed" />
+    </UI>
+    <Property Id="WIXUI_EXITDIALOGOPTIONALTEXT"
+              Value="Start Civil 3D 2026 and choose Always Load when it asks about C3DPlugin.dll. Then open the WS Pro tab on the ribbon." />
+  </Package>
+</Wix>

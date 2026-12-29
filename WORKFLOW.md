@@ -16,6 +16,9 @@ EpanetWriter.cs ───── Writes EPANET .inp files
 PropertyExtractor.cs ─ Reads pipe properties via reflection (diameter, length, etc.)
 PropertySetManager.cs ─ Creates/reads/writes simulation data on pipes (Properties palette)
 PluginExtension.cs ─── Plugin lifecycle (adds the ribbon tab on load)
+NetworkIdentity.cs ── Matches CSV rows to drawn pipes, keeps node IDs and lengths
+PipeRules.cs ──────── Bends, segments, nominal sizes and material codes
+NetworkPicker.cs ──── Asks which network to use when there are several
 RibbonUi.cs ───────── "WS Pro" ribbon tab with Import / Export buttons
 OperationResult.cs ── Import / export summary shown to the user
 ```
@@ -212,7 +215,7 @@ USER types WSPRO_IMPORT_PRESSURE
 │  │                                                        │  │
 │  │  → Loads AecPropDataMgd.dll (explicit Assembly.LoadFrom)│ │
 │  │  → Creates "WSPro Simulation Results" definition       │  │
-│  │    with 15 properties (Max Pressure, Surge Max, etc.)  │  │
+│  │    with 24 properties (Max Pressure, Surge Max, etc.)  │  │
 │  │  → Stores in AEC_PROPERTY_SET_DEFS dictionary          │  │
 │  │  → Returns: propSetDefId                               │  │
 │  └────────────────────────────────────────────────────────┘  │
@@ -220,8 +223,8 @@ USER types WSPRO_IMPORT_PRESSURE
 │  ┌────────────────────────────────────────────────────────┐  │
 │  │  Find or Create Network                                │  │
 │  │                                                        │  │
-│  │  TryGetExistingPressureNetwork()                       │  │
-│  │  → reflection: GetPressurePipeNetworkIds()             │  │
+│  │  NetworkPicker.TryPick()                               │  │
+│  │  → asks if the drawing has several networks            │  │
 │  │  → found? isNewNetwork = false                         │  │
 │  │                                                        │  │
 │  │  OR                                                    │  │
@@ -272,7 +275,7 @@ USER types WSPRO_IMPORT_PRESSURE
 │  │  │  │  PropertySet.SetAt(3, 48.59)   Surge Max     │   │  │
 │  │  │  │  PropertySet.SetAt(4, 26.86)   Surge Min     │   │  │
 │  │  │  │  PropertySet.SetAt(5, "PN16")  Pres Class    │   │  │
-│  │  │  │  ... (15 properties total)                   │   │  │
+│  │  │  │  ... (24 properties total)                   │   │  │
 │  │  │  └──────────────────────────────────────────────┘   │  │
 │  │  │                                                     │  │
 │  │  │  Track node connections (for fitting placement)     │  │

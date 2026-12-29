@@ -1,10 +1,12 @@
 #nullable disable
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.Geometry;
+using PressurePartContextType = Autodesk.Civil.DatabaseServices.PressurePartContextType;
 
 namespace C3DPlugin
 {
@@ -363,40 +365,44 @@ namespace C3DPlugin
         }
 
         /// <summary>
-        /// Extract material name from pipe or its part family description.
+        /// WS Pro material code of a pipe, from its part data. The entity's own "Material" property is its
+        /// render material (usually ByLayer), so it is not used.
         /// </summary>
         public static string GetMaterialCode(DBObject pipe, Transaction tr)
         {
-            // Try Description, MaterialName, FamilyName
-            foreach (var name in new[] { "MaterialName", "Material", "Description", "FamilyName" })
+            var texts = new List<string>();
+            foreach (var name in new[] { "PartFamilyName", "PartDescription", "MaterialName", "Description", "FamilyName" })
             {
                 if (TryGetString(pipe, name, out var val) && !string.IsNullOrWhiteSpace(val))
-                    return MapMaterial(val);
+                    texts.Add(val);
             }
 
-            // Try via PartSize description
             try
             {
-                var partSizeProp = pipe.GetType().GetProperty("PartSize", BindingFlags.Instance | BindingFlags.Public);
-                if (partSizeProp != null)
-                {
-                    var partSize = partSizeProp.GetValue(pipe, null);
-                    if (partSize != null)
-                    {
-                        var desc = partSize.ToString();
-                        if (!string.IsNullOrWhiteSpace(desc))
-                            return MapMaterial(desc);
-                    }
-                }
+                if (pipe is Autodesk.Civil.DatabaseServices.PressurePart part)
+                    texts.AddRange(PartTexts(part.GetPartSize()));
             }
             catch { }
 
-            return "";
+            return texts.Select(MaterialCodes.Find).FirstOrDefault(c => c != null) ?? "";
         }
 
-        /// <summary>
-        /// Map Civil 3D material descriptions to WSPro short codes.
-        /// </summary>
+        /// <summary>Everything a part size says about itself that can name its material.</summary>
+        public static IEnumerable<string> PartTexts(Autodesk.Civil.DatabaseServices.Styles.PressurePartSize size)
+        {
+            foreach (var context in new[] { PressurePartContextType.IdMaterial, PressurePartContextType.PartFamilyName, PressurePartContextType.Description })
+            {
+                string text = null;
+                try
+                {
+                    var value = size.GetProperty(context);
+                    text = value is Autodesk.Civil.DatabaseServices.PressurePartProperty p ? p.Value?.ToString() : value?.ToString();
+                }
+                catch { }
+                if (!string.IsNullOrWhiteSpace(text)) yield return text;
+            }
+        }
+
         /// <summary>
         /// Parse diameter value from strings like "150 mm x 150 mm", "pipe-150 mm-push on", "DN150", "150".
         /// </summary>
@@ -420,21 +426,6 @@ namespace C3DPlugin
                 return num;
 
             return 0;
-        }
-
-        private static string MapMaterial(string description)
-        {
-            if (string.IsNullOrWhiteSpace(description)) return "";
-
-            string lower = description.ToLowerInvariant();
-            if (lower.Contains("ductile") || lower.Contains(" di ") || lower == "di") return "DI";
-            if (lower.Contains("pvc")) return "PVC";
-            if (lower.Contains("hdpe") || lower.Contains("polyethylene") || lower.Contains(" pe")) return "PE";
-            if (lower.Contains("steel")) return "Steel";
-            if (lower.Contains("concrete")) return "Concrete";
-            if (lower.Contains("cast iron") || lower.Contains("ci")) return "CI";
-
-            return description.Length > 20 ? description.Substring(0, 20) : description;
         }
 
         /// <summary>
