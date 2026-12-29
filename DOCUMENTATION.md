@@ -32,7 +32,7 @@ This plugin enables engineers to seamlessly exchange pressure pipe network data 
 - **Export** Civil 3D pressure networks to WSPro CSV and EPANET (.inp) formats
 - **Import** WSPro simulation results (surge, pressure, velocity) into Civil 3D as native pressure pipe objects with fittings
 - **Property Sets** that display WSPro simulation results directly in the Civil 3D Properties palette
-- **Conditional fitting placement** — creates fittings on fresh imports, skips on re-imports to avoid duplicates
+- **Conditional fitting placement** — creates fittings where new pipes meet; places that already have pipes are left alone and reported
 - **Fitting-based node generation** — uses fitting center positions as EPANET nodes for continuous network topology
 - **Round-trip** preservation of simulation data across export/import cycles
 
@@ -249,7 +249,7 @@ The largest module. Handles the complete import pipeline.
 | Operation | Method | Description |
 |-----------|--------|-------------|
 | Parts List Discovery | `TryGetFirstPartsListId()` | Multi-strategy: existing network, extensions, CivilDocument scan |
-| Network Detection | `TryGetExistingPressureNetwork()` | Returns existing network + sets `isNewNetwork = false` |
+| Network choice | `NetworkPicker.TryPick()` | Uses the only network, or asks if there are several |
 | Network Creation | `TryCreatePressureNetwork()` | Creates new network + sets `isNewNetwork = true` |
 | Pipe Creation | `TryCreatePipe()` | `AddLinePipe(LineSegment3d, PressurePartSize)` with fallback |
 | Fitting Placement | `TryAddFitting()` | Conditional: runs only when `isNewNetwork == true` |
@@ -276,7 +276,7 @@ Reads Civil 3D pressure pipe networks for export. Uses fitting-based node genera
 2. Open each fitting → get `Position` (center point) → assign sequential node ID
 3. All pipes at the same fitting share the **exact same node** — no gaps
 4. Dead-end pipe endpoints (no fitting) → create orphan node via spatial clustering (0.01 tolerance)
-5. PIPE_ID = `"1"` (suffix for WSPro key format)
+5. PIPE_ID = the stored WS Pro pipe ID, or suffix `"1"` (`"2"`, `"3"`... for parallel pipes) for pipes drawn in Civil 3D. The EPANET file gets its own unique pipe IDs.
 
 **Unit Conversion:**
 - Civil 3D stores diameter in drawing units (meters for metric templates)
@@ -304,7 +304,7 @@ Manages AEC Property Sets for displaying WSPro simulation results in the Propert
 | `AttachAndPopulate(entityId, defId, tr, record)` | Attaches PropertySet to pipe + writes values |
 | `ReadValues(entityId, tr, record)` | Reads PropertySet values for export round-trip |
 
-**Property Set: "WSPro Simulation Results" (15 properties)**
+**Property Set: "WSPro Simulation Results" (24 properties)**
 
 | Property | Type | CSV Column |
 |----------|------|------------|
@@ -323,6 +323,27 @@ Manages AEC Property Sets for displaying WSPro simulation results in the Propert
 | Joint Type | Text | JOINT_TYPE |
 | Install Year | Text | INSTALL_YEAR |
 | Notes | Text | NOTES |
+| US Node ID / DS Node ID | Text | US_ID / DS_ID |
+| US Node Type / DS Node Type | Text | TYPE in the nodes CSV |
+| WS Pro Length | Text | LENGTH |
+| Drawn Length At Import | Text | (none; detects a redrawn pipe) |
+| Pipe Status | Text | PIPE_STATUS |
+| Segment | Text | (none; position within a pipe that has bends, such as 2/3) |
+| No Data For | Text | (none; results that were blank in the CSV, which the number fields show as 0) |
+
+**Re-import:** each CSV row is matched to a drawn pipe by node IDs, then pipe ID, then position. Matched pipes get their data updated and keep their drawn geometry and size. Drawn pipes that are not in the CSV are kept and listed.
+
+**Length:** the WS Pro length is exported until the pipe is redrawn; after that the drawn length is used.
+
+**Bends:** a pipe with bends in VERTICES is drawn as several straight pipes with elbows, and exported as one pipe again. If a piece is deleted or copied, the pieces are exported as separate pipes. Curved pipes are exported as points at most 10 degrees apart.
+
+**Parts:** pipes are chosen by nominal size and material. Fittings are chosen by type, size and bend angle. Straight joints get a coupling if the parts list has one.
+
+**Several networks:** if the drawing has more than one pressure network, import and export ask which one to use.
+
+**Nodes CSV:** nodes with missing or invalid X or Y are ignored and reported. A missing elevation is taken as 0 and reported.
+
+**EPANET reservoirs:** nodes whose TYPE contains "reservoir", "tank" or "fixed" are written as reservoirs, with the node elevation as the head.
 
 **Runtime:** `AecPropDataMgd.dll` is explicitly loaded at runtime from `C:\Program Files\Autodesk\AutoCAD 2026\ACA\` since Civil 3D doesn't auto-load it.
 
@@ -450,7 +471,7 @@ WsproImporter.ImportNetwork()
     |       |
     |      YES: TryCreatePressureNetwork() → AddLinePipe() → AddFitting() → PropertySet
     |       |
-    |      NO:  TryGetExistingPressureNetwork() → AddLinePipe() → Skip Fittings → PropertySet
+    |      NO:  match drawn pipes → update PropertySet; AddLinePipe() + fittings for new pipes only
     |
     v
 Civil 3D: PressurePipeNetwork + Pipes + Fittings + PropertySets
@@ -483,24 +504,7 @@ List<WsproCsvRecord> + List<ExportNode>
 
 ### Conditional Fitting Placement
 
-```csharp
-bool isNewNetwork = false;
-if (!TryGetExistingPressureNetwork(...))
-{
-    TryCreatePressureNetwork(...);
-    isNewNetwork = true;  // fresh import
-}
-
-if (isNewNetwork)
-    // Create fittings at junction nodes (Tees, Elbows, Crosses)
-else
-    // Skip — "using existing fittings from network"
-```
-
-| Scenario | `isNewNetwork` | Fitting Code | Result |
-|----------|---------------|-------------|--------|
-| Fresh import (blank drawing) | `true` | Runs | Fittings created at junctions |
-| Re-import (existing network) | `false` | Skipped | Existing fittings preserved |
+A fitting is placed where two or more **new** pipes meet, whether or not the network already existed. Places that already have pipes are left alone and counted in the summary. A straight joint gets a coupling if the parts list has one; a straight size change is left to the user.
 
 ### Fitting Type Selection
 

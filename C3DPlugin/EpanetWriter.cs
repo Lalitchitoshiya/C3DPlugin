@@ -1,4 +1,5 @@
 #nullable disable
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -6,89 +7,145 @@ using System.Linq;
 
 namespace C3DPlugin
 {
+    /// <summary>
+    /// Generates EPANET .inp files from WsproCsvRecords.
+    /// </summary>
     public static class EpanetWriter
     {
-        /// <summary>
-        /// Writes an EPANET .inp file from WsproCsvRecords.
-        /// Produces a basic but valid EPANET input file.
-        /// </summary>
-        public static void Write(string outputPath, List<WsproCsvRecord> records)
+        private class Node
         {
-            // Build unique node set from pipe endpoints
-            var nodes = new Dictionary<string, (double X, double Y, double Elev)>();
+            public string Id;
+            public double X, Y, Elev;
+            public bool FixedHead;
+        }
 
+        /// <summary>
+        /// Writes the .inp file and returns the number of reservoirs in it. EPANET cannot run
+        /// a network that has none.
+        /// </summary>
+        public static int Write(string outputPath, List<WsproCsvRecord> records)
+        {
+            var nodes = new Dictionary<string, Node>();
             foreach (var r in records)
             {
-                if (!string.IsNullOrEmpty(r.UsId) && !nodes.ContainsKey(r.UsId))
-                {
-                    double.TryParse(r.UsX, NumberStyles.Any, CultureInfo.InvariantCulture, out double x);
-                    double.TryParse(r.UsY, NumberStyles.Any, CultureInfo.InvariantCulture, out double y);
-                    double.TryParse(r.ElevationUs, NumberStyles.Any, CultureInfo.InvariantCulture, out double elev);
-                    nodes[r.UsId] = (x, y, elev);
-                }
-
-                if (!string.IsNullOrEmpty(r.DsId) && !nodes.ContainsKey(r.DsId))
-                {
-                    double.TryParse(r.DsX, NumberStyles.Any, CultureInfo.InvariantCulture, out double x);
-                    double.TryParse(r.DsY, NumberStyles.Any, CultureInfo.InvariantCulture, out double y);
-                    double.TryParse(r.ElevationDs, NumberStyles.Any, CultureInfo.InvariantCulture, out double elev);
-                    nodes[r.DsId] = (x, y, elev);
-                }
+                AddNode(nodes, r.UsId, r.UsX, r.UsY, r.ElevationUs, r.UsNodeType);
+                AddNode(nodes, r.DsId, r.DsX, r.DsY, r.ElevationDs, r.DsNodeType);
             }
+            var ordered = nodes.Values.OrderBy(n => n.Id, StringComparer.Ordinal).ToList();
+            var reservoirs = ordered.Where(n => n.FixedHead).ToList();
 
-            using var w = new StreamWriter(outputPath, false, System.Text.Encoding.UTF8);
+            // No byte order mark: EPANET reads it as part of the first line.
+            using var w = new StreamWriter(outputPath, false, new System.Text.UTF8Encoding(false));
 
-            // TITLE
             w.WriteLine("[TITLE]");
             w.WriteLine("Exported from Civil 3D via WSPro Plugin");
             w.WriteLine();
 
-            // JUNCTIONS
             w.WriteLine("[JUNCTIONS]");
             w.WriteLine(";ID              \tElev          \tDemand");
-            foreach (var kvp in nodes.OrderBy(n => n.Key))
-            {
-                w.WriteLine($" {kvp.Key,-16}\t{F(kvp.Value.Elev),-14}\t0.0");
-            }
+            foreach (var n in ordered.Where(n => !n.FixedHead))
+                w.WriteLine($" {n.Id,-16}\t{F(n.Elev),-14}\t0.0");
             w.WriteLine();
 
-            // PIPES
+            w.WriteLine("[RESERVOIRS]");
+            if (reservoirs.Count == 0)
+                w.WriteLine("; None known. EPANET needs at least one reservoir or tank before it can run.");
+            w.WriteLine(";ID              \tHead");
+            foreach (var n in reservoirs)
+                w.WriteLine($" {n.Id,-16}\t{F(n.Elev)}");
+            w.WriteLine();
+
             w.WriteLine("[PIPES]");
             w.WriteLine(";ID              \tNode1          \tNode2          \tLength        \tDiameter      \tRoughness     \tMinorLoss \tStatus");
-            foreach (var r in records)
+            var pipeIds = UniquePipeIds(records);
+            for (int i = 0; i < records.Count; i++)
             {
-                string pipeId = !string.IsNullOrEmpty(r.PipeId) ? r.PipeId : $"{r.UsId}_{r.DsId}";
-                double.TryParse(r.Length, NumberStyles.Any, CultureInfo.InvariantCulture, out double len);
-                double.TryParse(r.Diameter, NumberStyles.Any, CultureInfo.InvariantCulture, out double dia);
-                double.TryParse(r.Roughness, NumberStyles.Any, CultureInfo.InvariantCulture, out double rough);
+                var r = records[i];
+                double rough = Parse(r.Roughness);
                 if (rough <= 0) rough = 130; // default Hazen-Williams C
 
-                string status = string.IsNullOrEmpty(r.PipeStatus) ? "Open" : r.PipeStatus;
-                w.WriteLine($" {pipeId,-16}\t{r.UsId,-15}\t{r.DsId,-15}\t{F(len),-14}\t{F(dia),-14}\t{F(rough),-14}\t0         \t{status}");
+                w.WriteLine($" {pipeIds[i],-16}\t{CleanId(r.UsId),-15}\t{CleanId(r.DsId),-15}\t{F(Parse(r.Length)),-14}\t{F(Parse(r.Diameter)),-14}\t{F(rough),-14}\t0         \t{Status(r.PipeStatus)}");
             }
             w.WriteLine();
 
-            // COORDINATES
             w.WriteLine("[COORDINATES]");
             w.WriteLine(";Node           \tX-Coord        \tY-Coord");
-            foreach (var kvp in nodes.OrderBy(n => n.Key))
-            {
-                w.WriteLine($" {kvp.Key,-16}\t{F4(kvp.Value.X),-15}\t{F4(kvp.Value.Y)}");
-            }
+            foreach (var n in ordered)
+                w.WriteLine($" {n.Id,-16}\t{F4(n.X),-15}\t{F4(n.Y)}");
             w.WriteLine();
 
-            // OPTIONS
+            w.WriteLine("[VERTICES]");
+            w.WriteLine(";Link           \tX-Coord        \tY-Coord");
+            for (int i = 0; i < records.Count; i++)
+                foreach (var p in records[i].Bends)
+                    w.WriteLine($" {pipeIds[i],-16}\t{F4(p.X),-15}\t{F4(p.Y)}");
+            w.WriteLine();
+
             w.WriteLine("[OPTIONS]");
             w.WriteLine(" Units             \tLPS");
             w.WriteLine(" Headloss          \tH-W");
             w.WriteLine();
 
-            // TIMES
             w.WriteLine("[TIMES]");
             w.WriteLine(" Duration          \t0:00");
             w.WriteLine();
 
             w.WriteLine("[END]");
+            return reservoirs.Count;
+        }
+
+        private static void AddNode(Dictionary<string, Node> nodes, string id, string x, string y, string elev, string type)
+        {
+            if (string.IsNullOrEmpty(id)) return;
+            id = CleanId(id);
+            if (!nodes.TryGetValue(id, out var node))
+                nodes[id] = node = new Node { Id = id, X = Parse(x), Y = Parse(y), Elev = Parse(elev) };
+            node.FixedHead |= IsFixedHead(type);
+        }
+
+        /// <summary>
+        /// Storage nodes are written as reservoirs too, because an EPANET tank needs levels and a
+        /// diameter that the WS Pro nodes CSV does not provide.
+        /// </summary>
+        private static bool IsFixedHead(string type) =>
+            type != null && new[] { "reservoir", "tank", "fixed" }
+                .Any(t => type.Contains(t, StringComparison.OrdinalIgnoreCase));
+
+        private static string Status(string wsproStatus)
+        {
+            string s = (wsproStatus ?? "").Trim();
+            if (s.StartsWith("clos", StringComparison.OrdinalIgnoreCase)) return "Closed";
+            if (s.Equals("CV", StringComparison.OrdinalIgnoreCase)) return "CV";
+            return "Open";
+        }
+
+        /// <summary>
+        /// WS Pro identifies a pipe by both nodes plus a one-character suffix; EPANET needs a single unique ID.
+        /// </summary>
+        private static List<string> UniquePipeIds(List<WsproCsvRecord> records)
+        {
+            var used = new HashSet<string>();
+            var ids = new List<string>();
+            foreach (var r in records)
+            {
+                string pipeId = CleanId(r.PipeId);
+                string baseId = pipeId.Length > 1 ? pipeId : $"{CleanId(r.UsId)}_{CleanId(r.DsId)}";
+                string id = baseId;
+                for (int n = 2; !used.Add(id); n++)
+                    id = $"{baseId}_{n}";
+                ids.Add(id);
+            }
+            return ids;
+        }
+
+        // EPANET splits on spaces and treats ; as a comment.
+        private static string CleanId(string id) =>
+            string.Join("_", (id ?? "").Split(new[] { ' ', '\t', ';', '"' }, StringSplitOptions.RemoveEmptyEntries));
+
+        private static double Parse(string s)
+        {
+            double.TryParse(s, NumberStyles.Any, CultureInfo.InvariantCulture, out double v);
+            return v;
         }
 
         private static string F(double v) => v.ToString("F2", CultureInfo.InvariantCulture);

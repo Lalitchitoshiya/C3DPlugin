@@ -95,7 +95,10 @@ namespace C3DPlugin
             if (pipesCsv == null)
                 return;
 
-            ShowResult("Import", WsproImporter.ImportNetwork(ed, nodesCsv, pipesCsv), useDialogs);
+            if (!NetworkPicker.TryPick(doc, "Which pressure network should be updated?", offerNew: true, useDialogs, out ObjectId networkId))
+                return;
+
+            ShowResult("Import", WsproImporter.ImportNetwork(ed, nodesCsv, pipesCsv, networkId), useDialogs);
         }
 
         [CommandMethod("WSPro", "WSPRO_DIAG_PRESSURE", CommandFlags.Modal)]
@@ -117,11 +120,14 @@ namespace C3DPlugin
 
             Editor ed = doc.Editor;
 
+            if (!NetworkPicker.TryPick(doc, "Which pressure network should be exported?", offerNew: false, useDialogs, out ObjectId networkId))
+                return;
+
             string? outputFolder = PickOutputFolder(doc, ed, useDialogs);
             if (outputFolder == null)
                 return;
 
-            ShowResult("Export", WsproExporter.ExportNetwork(ed, outputFolder), useDialogs);
+            ShowResult("Export", WsproExporter.ExportNetwork(ed, outputFolder, networkId), useDialogs);
         }
 
         // FILEDIA = 0 means file dialogs are off (scripts), so stay on the command line.

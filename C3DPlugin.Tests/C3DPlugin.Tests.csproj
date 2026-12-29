@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NoWarn>CS8618</NoWarn>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Only files without Autodesk types, so the tests run without Civil 3D. -->
+    <Compile Include="..\C3DPlugin\NetworkIdentity.cs;..\C3DPlugin\PipeRules.cs;..\C3DPlugin\WsproModels.cs;..\C3DPlugin\WsproCsvRecord.cs;..\C3DPlugin\CsvWriter.cs;..\C3DPlugin\EpanetWriter.cs" LinkBase="Plugin" />
+    <None Include="..\Pipe_Export_2.csv" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+</Project>

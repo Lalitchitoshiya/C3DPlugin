@@ -1,0 +1,61 @@
+WS PRO PLUGIN FOR CIVIL 3D 2026
+Version 1.2.0
+===============================================================
+
+WHAT IT DOES
+------------
+This plugin moves pressure pipe networks between Autodesk Civil 3D
+2026 and InfoWorks WS Pro.
+
+Import   Reads a nodes CSV and a pipes CSV from WS Pro, and draws
+         the network in Civil 3D as real pressure pipes.
+
+Export   Writes the Civil 3D pressure network to a CSV for WS Pro
+         and an .inp file for EPANET.
+
+It adds a "WS Pro" tab to the Civil 3D ribbon with two buttons:
+Import Network and Export Network.
+
+
+MAIN FEATURES
+-------------
+- Draws pipes at the correct position, level and diameter.
+- Places elbows, tees and crosses where the parts list has a
+  matching part.
+- Draws pipes that have bends, using the VERTICES column.
+- Stores the WS Pro results on each pipe, such as pressure, velocity
+  and surge. You can see them in the Properties palette.
+- Importing again updates the existing pipes. It does not draw them
+  twice.
+- Keeps the WS Pro node IDs, pipe lengths and open/closed status for
+  export.
+- Asks which network to use when the drawing has more than one.
+- Shows a summary after every import and export, including anything
+  that was skipped.
+
+
+REQUIREMENTS
+------------
+- Windows, 64-bit
+- Autodesk Civil 3D 2026 (other versions are not supported)
+- A drawing with a pressure parts list that contains your pipe sizes
+- InfoWorks WS Pro, or CSV files exported from it
+
+
+KNOWN LIMITS
+------------
+- Fittings are placed in the right position but are not connected to
+  the pipes. If you move a pipe, check its fittings. The export
+  summary shows "Fittings: 0" for these networks.
+- Importing again does not move or resize pipes that are already
+  drawn. Differences are listed in the summary instead.
+- Reducers are not placed where the pipe size changes on a straight
+  line. Add them by hand.
+- The plugin has been tested with metric drawings only.
+
+
+FILES IN THIS PACKAGE
+---------------------
+WSProPlugin-Civil3D2026.msi   Installer
+User_Guide.txt                How to install and use the plugin
+Description.txt               This file

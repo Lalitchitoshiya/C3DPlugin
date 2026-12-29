@@ -17,6 +17,10 @@ namespace C3DPlugin
     {
         public const string PropertySetName = "WSPro Simulation Results";
 
+        private const string DrawnLengthName = "Drawn Length At Import";
+
+        private const string NoDataName = "No Data For";
+
         // Property definitions: (name, isDouble, description)
         private static readonly (string Name, bool IsDouble, string Desc)[] PropertyDefs =
         {
@@ -35,6 +39,16 @@ namespace C3DPlugin
             ("Joint Type",       false, "Joint type"),
             ("Install Year",     false, "Installation year"),
             ("Notes",            false, "Additional notes"),
+            // Text rather than numbers, so that a blank stays blank.
+            ("US Node ID",       false, "WS Pro node at the start of the drawn pipe"),
+            ("DS Node ID",       false, "WS Pro node at the end of the drawn pipe"),
+            ("US Node Type",     false, "WS Pro type of the start node"),
+            ("DS Node Type",     false, "WS Pro type of the end node"),
+            ("WS Pro Length",    false, "Length in WS Pro; exported until the pipe is redrawn"),
+            (DrawnLengthName,    false, "Drawn length when last imported, used to detect a redrawn pipe"),
+            ("Pipe Status",      false, "Pipe status (open or closed)"),
+            ("Segment",          false, "Position of this pipe in a WS Pro pipe that has bends, such as 2/3"),
+            (NoDataName,         false, "Results that were blank in WS Pro; these show as 0 above"),
         };
 
         private static Assembly _aecPropAsm;
@@ -52,6 +66,7 @@ namespace C3DPlugin
             if (!existingId.IsNull)
             {
                 ed.WriteMessage($"\nUsing existing property set definition: '{PropertySetName}'.");
+                AddMissingProperties(existingId, tr, ed);
                 return existingId;
             }
 
@@ -87,39 +102,102 @@ namespace C3DPlugin
                 var entity = tr.GetObject(entityId, OpenMode.ForWrite);
                 if (entity == null) return false;
 
-                // Call PropertyDataServices.AddPropertySet(entity, propSetDefId)
                 var pdsType = _aecPropAsm.GetTypes().FirstOrDefault(t => t.Name == "PropertyDataServices");
                 if (pdsType == null) return false;
 
-                var addMethod = pdsType.GetMethods(BindingFlags.Public | BindingFlags.Static)
-                    .FirstOrDefault(m => m.Name == "AddPropertySet" &&
-                                         m.GetParameters().Length == 2 &&
-                                         m.GetParameters()[1].ParameterType == typeof(ObjectId));
-                if (addMethod != null)
-                    addMethod.Invoke(null, new object[] { entity, propSetDefId });
-
-                // Get property sets on this entity
-                var getMethod = pdsType.GetMethods(BindingFlags.Public | BindingFlags.Static)
-                    .FirstOrDefault(m => m.Name == "GetPropertySets" && m.GetParameters().Length == 1);
-                if (getMethod == null) return false;
-
-                var psIds = getMethod.Invoke(null, new object[] { entity });
-                ObjectId propSetId = FindPropertySetByDef(psIds, propSetDefId, tr);
-                if (propSetId.IsNull) return false;
-
-                var propSet = tr.GetObject(propSetId, OpenMode.ForWrite);
-                if (propSet == null) return false;
-
-                // Populate values using SetAt(int index, object value)
                 var values = BuildValueMap(record);
-                foreach (var kvp in values)
+
+                // Adding a set that is already attached throws, so only add it when missing.
+                ObjectId attached = FindAttached(pdsType, entity, propSetDefId, tr);
+                if (!attached.IsNull)
                 {
-                    TrySetPropertyValue(propSet, kvp.Key, kvp.Value);
+                    if (Populate(attached, tr, values)) return true;
+
+                    // Attached by an older version of the plugin, so it lacks the newer properties.
+                    // Every value is written again below, so replacing it loses nothing.
+                    InvokeOnEntity(pdsType, "RemovePropertySet", entity, propSetDefId);
                 }
 
+                InvokeOnEntity(pdsType, "AddPropertySet", entity, propSetDefId);
+                return Populate(FindAttached(pdsType, entity, propSetDefId, tr), tr, values);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>Records the drawn length of a pipe that already has the property set.</summary>
+        public static bool SetDrawnLength(ObjectId entityId, ObjectId propSetDefId, Transaction tr, double drawnLength)
+        {
+            try
+            {
+                var pdsType = _aecPropAsm.GetTypes().First(t => t.Name == "PropertyDataServices");
+                var propSetId = FindAttached(pdsType, tr.GetObject(entityId, OpenMode.ForRead), propSetDefId, tr);
+                if (propSetId.IsNull) return false;
+                TrySetPropertyValue(tr.GetObject(propSetId, OpenMode.ForWrite), DrawnLengthName, PipeLengthRule.Format(drawnLength));
                 return true;
             }
             catch { return false; }
+        }
+
+        private static ObjectId FindAttached(Type pdsType, DBObject entity, ObjectId propSetDefId, Transaction tr)
+        {
+            var getMethod = pdsType.GetMethods(BindingFlags.Public | BindingFlags.Static)
+                .FirstOrDefault(m => m.Name == "GetPropertySets" && m.GetParameters().Length == 1);
+            return getMethod == null
+                ? ObjectId.Null
+                : FindPropertySetByDef(getMethod.Invoke(null, new object[] { entity }), propSetDefId, tr);
+        }
+
+        private static void InvokeOnEntity(Type pdsType, string methodName, DBObject entity, ObjectId propSetDefId)
+        {
+            pdsType.GetMethods(BindingFlags.Public | BindingFlags.Static)
+                .First(m => m.Name == methodName && m.GetParameters().Length == 2 &&
+                            m.GetParameters()[1].ParameterType == typeof(ObjectId))
+                .Invoke(null, new object[] { entity, propSetDefId });
+        }
+
+        /// <summary>Writes all values. Returns false if the text values, which include the IDs, did not stick.</summary>
+        private static bool Populate(ObjectId propSetId, Transaction tr, Dictionary<string, object> values)
+        {
+            if (propSetId.IsNull) return false;
+            var propSet = tr.GetObject(propSetId, OpenMode.ForWrite);
+            foreach (var kvp in values)
+                TrySetPropertyValue(propSet, kvp.Key, kvp.Value);
+
+            return values.Where(v => v.Value is string)
+                .All(v => (TryGetPropertyValue(propSet, v.Key) ?? "") == (string)v.Value);
+        }
+
+        /// <summary>Upgrades a definition created by an older version of the plugin.</summary>
+        private static void AddMissingProperties(ObjectId defId, Transaction tr, Editor ed)
+        {
+            try
+            {
+                var def = tr.GetObject(defId, OpenMode.ForRead);
+                var definitions = def.GetType().GetProperty("Definitions").GetValue(def, null);
+                var indexOf = definitions.GetType().GetMethod("IndexOf", new[] { typeof(string) });
+                var missing = PropertyDefs.Where(p => (int)indexOf.Invoke(definitions, new object[] { p.Name }) < 0).ToList();
+                if (missing.Count == 0) return;
+
+                def.UpgradeOpen();
+                var propDefType = _aecPropAsm.GetTypes().First(t =>
+                    t.Name == "PropertyDefinition" && !t.IsAbstract && t.Namespace != null && t.Namespace.Contains("PropertyData"));
+                var dataType = propDefType.GetProperty("DataType");
+                var add = definitions.GetType().GetMethod("Add", new[] { propDefType });
+                foreach (var (name, isDouble, desc) in missing)
+                {
+                    var propDef = Activator.CreateInstance(propDefType);
+                    TrySet(propDef, "Name", name);
+                    TrySet(propDef, "Description", desc);
+                    dataType.SetValue(propDef, Enum.Parse(dataType.PropertyType, isDouble ? "Real" : "Text"), null);
+                    TrySet(propDef, "DefaultData", isDouble ? (object)0.0 : "");
+                    add.Invoke(definitions, new[] { propDef });
+                }
+                ed.WriteMessage($"\nAdded {missing.Count} new properties to '{PropertySetName}'.");
+            }
+            catch (Exception ex)
+            {
+                ed.WriteMessage($"\nCould not update '{PropertySetName}': {ex.InnerException?.Message ?? ex.Message}");
+            }
         }
 
         /// <summary>
@@ -165,6 +243,25 @@ namespace C3DPlugin
                 record.JointType = TryGetPropertyValue(propSet, "Joint Type") ?? record.JointType;
                 record.InstallYear = TryGetPropertyValue(propSet, "Install Year") ?? record.InstallYear;
                 record.Notes = TryGetPropertyValue(propSet, "Notes") ?? record.Notes;
+                record.StoredUsId = TryGetPropertyValue(propSet, "US Node ID") ?? "";
+                record.StoredDsId = TryGetPropertyValue(propSet, "DS Node ID") ?? "";
+                record.UsNodeType = TryGetPropertyValue(propSet, "US Node Type") ?? "";
+                record.DsNodeType = TryGetPropertyValue(propSet, "DS Node Type") ?? "";
+                record.StoredLength = TryGetPropertyValue(propSet, "WS Pro Length") ?? "";
+                record.DrawnLengthAtImport = TryGetPropertyValue(propSet, DrawnLengthName) ?? "";
+                string status = TryGetPropertyValue(propSet, "Pipe Status");
+                if (!string.IsNullOrWhiteSpace(status)) record.PipeStatus = status;
+                record.Segment = TryGetPropertyValue(propSet, "Segment") ?? "";
+
+                // A number property cannot be blank, so blanks are listed by name.
+                var noData = (TryGetPropertyValue(propSet, NoDataName) ?? "").Split(", ");
+                string OrBlank(string name, string value) =>
+                    noData.Contains(name) && ParseDouble(value) == 0 ? "" : value;
+                record.MaxPres = OrBlank("Max Pressure", record.MaxPres);
+                record.MaxVel = OrBlank("Max Velocity", record.MaxVel);
+                record.SurgeMax = OrBlank("Surge Max", record.SurgeMax);
+                record.SurgeMin = OrBlank("Surge Min", record.SurgeMin);
+                record.Roughness = OrBlank("Roughness", record.Roughness);
             }
             catch { }
         }
@@ -472,6 +569,19 @@ namespace C3DPlugin
                 ["Joint Type"] = r.JointType ?? "",
                 ["Install Year"] = r.InstallYear ?? "",
                 ["Notes"] = r.Notes ?? "",
+                ["US Node ID"] = r.StoredUsId ?? "",
+                ["DS Node ID"] = r.StoredDsId ?? "",
+                ["US Node Type"] = r.UsNodeType ?? "",
+                ["DS Node Type"] = r.DsNodeType ?? "",
+                ["WS Pro Length"] = r.StoredLength ?? "",
+                [DrawnLengthName] = r.DrawnLengthAtImport ?? "",
+                ["Pipe Status"] = r.PipeStatus ?? "",
+                ["Segment"] = r.Segment ?? "",
+                [NoDataName] = string.Join(", ", new[]
+                {
+                    ("Max Pressure", r.MaxPres), ("Max Velocity", r.MaxVel), ("Surge Max", r.SurgeMax),
+                    ("Surge Min", r.SurgeMin), ("Roughness", r.Roughness)
+                }.Where(f => string.IsNullOrWhiteSpace(f.Item2)).Select(f => f.Item1)),
             };
         }
 

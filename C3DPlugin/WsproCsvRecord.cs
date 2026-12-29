@@ -61,6 +61,18 @@ namespace C3DPlugin
         public string Civil3dPnClass { get; set; } = ""; // CIVIL3D_PN_CLASS
         public string Notes { get; set; } = "";           // NOTES
 
+        // Kept on the pipe in the drawing, not in the CSV columns.
+        // The Stored values are blank for a pipe that never came from WS Pro.
+        public string UsNodeType { get; set; } = "";
+        public string DsNodeType { get; set; } = "";
+        public string StoredUsId { get; set; } = "";
+        public string StoredDsId { get; set; } = "";
+        public string StoredLength { get; set; } = "";
+        public string DrawnLengthAtImport { get; set; } = "";
+        public double DrawnLength { get; set; }
+        public string Segment { get; set; } = "";     // "2/3" when bends split the pipe
+        public List<XY> Bends { get; set; } = new();  // from the US node to the DS node
+
         /// <summary>
         /// Column headers in exact WSPro export order.
         /// </summary>

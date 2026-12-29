@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Autodesk.AutoCAD.ApplicationServices;
+using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.EditorInput;
 
 namespace C3DPlugin
@@ -12,7 +13,7 @@ namespace C3DPlugin
     /// </summary>
     public static class WsproExporter
     {
-        public static OperationResult ExportNetwork(Editor ed, string outputFolder)
+        public static OperationResult ExportNetwork(Editor ed, string outputFolder, ObjectId networkId)
         {
             var doc = Application.DocumentManager.MdiActiveDocument;
             if (doc == null)
@@ -33,7 +34,8 @@ namespace C3DPlugin
 
             using (var tr = doc.TransactionManager.StartTransaction())
             {
-                var records = NetworkReader.ReadNetwork(ed, tr, out int pipeCount, out int fittingCount, out var exportNodes);
+                var records = NetworkReader.ReadNetwork(ed, tr, networkId, out int fittingCount, out _, out _, out int unreadable);
+                int pipeCount = records.Count;
 
                 if (records.Count == 0)
                 {
@@ -44,6 +46,12 @@ namespace C3DPlugin
 
                 var written = new List<string>();
                 var errors = new List<string>();
+                var warnings = new List<string>();
+                if (unreadable > 0)
+                    warnings.Add($"Pipes that could not be read and are missing from the files: {unreadable}");
+                int redrawn = records.Count(r => PipeLengthRule.WasRedrawn(r.DrawnLengthAtImport, r.DrawnLength));
+                if (redrawn > 0)
+                    warnings.Add($"Pipes redrawn since import, exported with their new drawn length: {redrawn}");
 
                 // Write WSPro CSV
                 string csvPath = Path.Combine(outputFolder, "WSPro_Export.csv");
@@ -64,7 +72,10 @@ namespace C3DPlugin
                 string inpPath = Path.Combine(outputFolder, "WSPro_Export.inp");
                 try
                 {
-                    EpanetWriter.Write(inpPath, records);
+                    int reservoirs = EpanetWriter.Write(inpPath, records);
+                    if (reservoirs == 0)
+                        warnings.Add("The EPANET file has no reservoir, so EPANET cannot run it until you add one. " +
+                                     "Reservoirs come from the TYPE column of the WS Pro nodes CSV.");
                     ed.WriteMessage($"\nEPANET .inp written: {inpPath}");
                     written.Add(inpPath);
                 }
@@ -83,6 +94,13 @@ namespace C3DPlugin
                 {
                     summary.Add("\nFiles written:");
                     summary.AddRange(written);
+                }
+                if (warnings.Count > 0)
+                {
+                    summary.Add("\nPlease note:");
+                    summary.AddRange(warnings);
+                    foreach (var warning in warnings)
+                        ed.WriteMessage("\n" + warning);
                 }
                 summary.AddRange(errors);
 

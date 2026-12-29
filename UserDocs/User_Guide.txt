@@ -1,0 +1,234 @@
+WS PRO PLUGIN FOR CIVIL 3D 2026 - USER GUIDE
+Version 1.2.0
+===============================================================
+
+CONTENTS
+  1. Install
+  2. Prepare the CSV files
+  3. Import a network
+  4. View the WS Pro results on a pipe
+  5. Update a network that is already drawn
+  6. Export a network
+  7. Practice with the demo files
+  8. Messages and problems
+  9. Commands
+ 10. Uninstall
+
+
+1. INSTALL
+---------------------------------------------------------------
+1. Close Civil 3D.
+2. Double-click WSProPlugin-Civil3D2026.msi and follow the steps.
+3. Start Civil 3D 2026.
+4. If Civil 3D asks about C3DPlugin.dll, choose "Always Load".
+   ("Load Once" works too, but Civil 3D will ask again next time.)
+5. Open or create a drawing. The "WS Pro" tab is on the ribbon.
+
+The plugin is installed only for the Windows user who runs the
+installer.
+
+
+2. PREPARE THE CSV FILES
+---------------------------------------------------------------
+You need two CSV files from WS Pro. The first row must contain the
+column names. The order of the columns does not matter.
+
+NODES CSV
+  Column     Needed?    Meaning
+  ASSET_ID   Yes        Node ID
+  X          Yes        Easting
+  Y          Yes        Northing
+  Z_ELEV     Yes        Elevation of the pipe centre at the node
+  TYPE       Optional   Use Reservoir or Tank for supply nodes.
+                        EPANET needs at least one of these.
+
+PIPES CSV
+  Column     Needed?    Meaning
+  US_ID      Yes        ID of the start node
+  DS_ID      Yes        ID of the end node
+  DIAMETER   Yes        Diameter in mm
+  MATERIAL   Optional   For example DI, PVC, PE, Steel
+  LENGTH     Optional   Pipe length
+  PIPE_ID    Optional   WS Pro suffix. Use it when two pipes join
+                        the same two nodes.
+  VERTICES   Optional   Bend points, as "x y|x y|x y"
+
+Result columns are optional and are stored on the pipe:
+  MAX_PRES, MAX_VEL, SURGE_MAX, SURGE_MIN, PRES_CLASS, ROUGHNESS,
+  PIPE_STATUS, NOTES and others.
+
+Check these before you import:
+- Every US_ID and DS_ID in the pipes file is also in the nodes file.
+- X and Y use the same units and coordinate system as the drawing.
+
+
+3. IMPORT A NETWORK
+---------------------------------------------------------------
+1. Open a drawing that has a pressure parts list. For a new drawing,
+   use the template "_Autodesk Civil 3D (Metric) NCS.dwt".
+2. Go to the WS Pro tab and click Import Network.
+3. Select the NODES CSV.
+4. Select the PIPES CSV.
+5. If the drawing has more than one pressure network, choose which
+   one to update, or choose "Create a new network".
+6. Read the summary, then click OK.
+7. If you cannot see the network, type ZOOM, press Enter, type E and
+   press Enter.
+
+The plugin uses the pipe size in the parts list that is closest to
+the CSV diameter, within 7%. If MATERIAL is blank, it uses the
+closest size in any material.
+
+
+4. VIEW THE WS PRO RESULTS ON A PIPE
+---------------------------------------------------------------
+1. Click a pipe to select it.
+2. Press Ctrl+1 to open the Properties palette.
+3. Open the Extended Data tab.
+4. Look for "WSPro Simulation Results".
+
+A result that was blank in WS Pro shows as 0. The names of those
+results are listed under "No Data For".
+
+
+5. UPDATE A NETWORK THAT IS ALREADY DRAWN
+---------------------------------------------------------------
+Click Import Network again and select the new CSV files.
+
+- Pipes that are already drawn get the new WS Pro results.
+- Pipes that are new in the CSV are added.
+- Pipes that are not in the CSV are kept.
+- The position, size and material of drawn pipes do not change. If
+  the CSV is different, the summary tells you how many pipes differ.
+
+
+6. EXPORT A NETWORK
+---------------------------------------------------------------
+1. Go to the WS Pro tab and click Export Network.
+2. If the drawing has more than one pressure network, choose one.
+3. Select the output folder.
+4. Read the summary, then click OK.
+
+The plugin writes two files:
+  WSPro_Export.csv   For WS Pro
+  WSPro_Export.inp   For EPANET
+
+IMPORTANT: Files with these names in the folder are replaced. Use a
+different folder if you want to keep an older export.
+
+About the exported values:
+- LENGTH is the WS Pro length. If you redraw a pipe after import, its
+  new drawn length is exported instead.
+- US_IL and DS_IL are the levels of the inside bottom of the pipe.
+  They are worked out from the pipe centre and diameter, so they can
+  differ from the values you imported.
+- A blank MATERIAL is filled in from the part that was drawn.
+
+
+7. PRACTICE WITH THE DEMO FILES
+---------------------------------------------------------------
+Nodes file:  demo_node_12.CSV   (10 nodes)
+Pipes file:  demo_pipe_12.CSV   (9 pipes, all 300 mm)
+
+The network is one line of pipes about 45 m long:
+  9 - 1 - 2 - 3 - 4 - 5 - 6 - 7 - 8 - 10
+
+TEST A - IMPORT
+1. Create a drawing from "_Autodesk Civil 3D (Metric) NCS.dwt".
+2. Click Import Network. Select the nodes file, then the pipes file.
+3. The summary should show:
+     Pipes in CSV: 9
+     Pipes created: 9
+     Existing pipes updated: 0
+     Fittings created: 8
+4. Zoom to extents. You should see 9 pipes with an elbow at each of
+   the 8 nodes between the two ends.
+
+TEST B - CHECK THE RESULTS
+Select the pipe between nodes 9 and 1, the longest one. Its results
+should show Max Pressure 5 and Max Velocity 13.07.
+
+TEST C - IMPORT AGAIN
+Import the same two files again. The summary should show:
+     Pipes created: 0
+     Existing pipes updated: 9
+     Fittings created: 0
+
+TEST D - EXPORT
+1. Click Export Network and select an empty folder.
+2. The summary should show 9 pipes and two files.
+3. "Fittings: 0" and a note that the EPANET file has no reservoir are
+   both expected with this data.
+
+TEST E - EPANET FILE WITH A RESERVOIR (OPTIONAL)
+1. Make a copy of demo_node_12.CSV and open the copy.
+2. Add a column named TYPE. Enter Reservoir for node 9 and Node for
+   the others. Save it as CSV.
+3. Create a new drawing and import the copy with the same pipes file.
+4. Export. The reservoir note should be gone, and EPANET can now run
+   the .inp file.
+
+
+8. MESSAGES AND PROBLEMS
+---------------------------------------------------------------
+The WS Pro tab is missing
+  Check that you have Civil 3D 2026 and that a drawing is open. If
+  you chose "Do Not Load", restart Civil 3D and choose "Always Load".
+
+The installer says an older version is installed for all users
+  Uninstall the old version in Windows Settings > Apps, then run the
+  installer again.
+
+"CSV ... is missing required column(s)"
+  Check the column names in section 2. Also check that you did not
+  select the nodes and pipes files in the wrong order.
+
+"Pipes skipped, node not found"
+  A US_ID or DS_ID is not in the nodes CSV, or that node has no valid
+  X and Y.
+
+"Pipes skipped, no matching size in the parts list"
+  Add the pipe size to the parts list: Toolspace > Settings >
+  Pressure Network > Parts Lists. Type WSPRO_DIAG_PARTS to see the
+  sizes you have now.
+
+"Fittings skipped, no matching part"
+  The pipes are correct, but the parts list has no suitable elbow,
+  tee or cross. Add the fittings to the parts list before importing
+  into a new drawing, or place them by hand.
+
+"Pipes whose material differs from the CSV"
+  The parts list has the size, but not in that material.
+
+"Could not find a Pressure Pipe Parts List in this drawing"
+  Use the template from section 3, or add a pressure parts list.
+
+"The EPANET file has no reservoir"
+  The CSV for WS Pro is not affected. To run EPANET, set TYPE to
+  Reservoir for a supply node in the nodes CSV and import again.
+
+The export cannot write a file
+  Close the old export if it is open in Excel, then export again.
+
+For more detail on any message, press F2 to open the command history.
+
+
+9. COMMANDS
+---------------------------------------------------------------
+You can type these instead of using the ribbon:
+
+  WSPRO_IMPORT_PRESSURE   Import a network
+  WSPRO_EXPORT_PRESSURE   Export a network
+  WSPRO_DIAG_PARTS        List the pipe and fitting sizes available
+
+If typed commands ask for a path instead of opening a window, set
+FILEDIA to 1. The ribbon buttons always open a window.
+
+
+10. UNINSTALL
+---------------------------------------------------------------
+1. Close Civil 3D.
+2. Open Windows Settings > Apps > Installed apps.
+3. Find "WS Pro Plugin for Civil 3D 2026" and choose Uninstall.
+
+Your drawings and the pipes in them are not changed.

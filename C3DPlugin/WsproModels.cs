@@ -13,6 +13,8 @@ namespace C3DPlugin
         public double Y { get; set; }
         public double Z { get; set; }
         public string Type { get; set; }
+        public bool HasPosition { get; set; } = true;
+        public bool HasElevation { get; set; } = true;
     }
 
     public class WsproPipe
@@ -38,7 +40,7 @@ namespace C3DPlugin
                 if (reader.EndOfStream)
                     return nodes;
 
-                var headerLine = reader.ReadLine();
+                var headerLine = ReadCsvRow(reader, csvPath);
                 if (headerLine == null)
                     return nodes;
 
@@ -61,7 +63,7 @@ namespace C3DPlugin
 
                 while (!reader.EndOfStream)
                 {
-                    var line = reader.ReadLine();
+                    var line = ReadCsvRow(reader, csvPath);
                     if (string.IsNullOrWhiteSpace(line))
                         continue;
 
@@ -69,9 +71,11 @@ namespace C3DPlugin
                     var node = new WsproNode
                     {
                         Id = GetString(cols, idxId),
-                        X = GetDouble(cols, idxX),
-                        Y = GetDouble(cols, idxY),
-                        Z = GetDouble(cols, idxZ),
+                        HasPosition = TryGetDouble(cols, idxX, out double x) & TryGetDouble(cols, idxY, out double y),
+                        HasElevation = TryGetDouble(cols, idxZ, out double z),
+                        X = x,
+                        Y = y,
+                        Z = z,
                         Type = GetString(cols, idxType)
                     };
 
@@ -95,7 +99,7 @@ namespace C3DPlugin
                 if (reader.EndOfStream)
                     return pipes;
 
-                var headerLine = reader.ReadLine();
+                var headerLine = ReadCsvRow(reader, csvPath);
                 if (headerLine == null)
                     return pipes;
 
@@ -103,8 +107,8 @@ namespace C3DPlugin
 
                 // WSPro export headers seen include: DIAMETER,MATERIAL,US_ID,DS_ID,PIPE_ID
                 int idxId = IndexOf(headers, "PIPE_ID", "PipeID", "ID", "PipeId", "pipe_id");
-                int idxFrom = IndexOf(headers, "US_ID", "FromNode", "StartNode", "from_node");
-                int idxTo = IndexOf(headers, "DS_ID", "ToNode", "EndNode", "to_node");
+                int idxFrom = IndexOf(headers, "US_ID", "From Node ID", "FromNode", "StartNode", "from_node");
+                int idxTo = IndexOf(headers, "DS_ID", "To Node ID", "ToNode", "EndNode", "to_node");
                 int idxDiameter = IndexOf(headers, "DIAMETER", "Diameter", "PipeDiameter", "diameter_mm");
                 int idxMaterial = IndexOf(headers, "MATERIAL", "Material", "PipeMaterial");
 
@@ -117,7 +121,7 @@ namespace C3DPlugin
 
                 while (!reader.EndOfStream)
                 {
-                    var line = reader.ReadLine();
+                    var line = ReadCsvRow(reader, csvPath);
                     if (string.IsNullOrWhiteSpace(line))
                         continue;
 
@@ -153,7 +157,7 @@ namespace C3DPlugin
             using (var reader = new StreamReader(fs))
             {
                 if (reader.EndOfStream) return records;
-                var headerLine = reader.ReadLine();
+                var headerLine = ReadCsvRow(reader, csvPath);
                 if (headerLine == null) return records;
 
                 var headers = SplitCsvLine(headerLine);
@@ -167,8 +171,8 @@ namespace C3DPlugin
                 int iMaxVel = IndexOf(headers, "MAX_VEL", "Max Velocity");
                 int iSurgeMax = IndexOf(headers, "SURGE_MAX", "Surge Max");
                 int iSurgeMin = IndexOf(headers, "SURGE_MIN", "Surge Min");
-                int iUsId = IndexOf(headers, "US_ID", "From Node ID");
-                int iDsId = IndexOf(headers, "DS_ID", "To Node ID");
+                int iUsId = IndexOf(headers, "US_ID", "From Node ID", "FromNode", "StartNode", "from_node");
+                int iDsId = IndexOf(headers, "DS_ID", "To Node ID", "ToNode", "EndNode", "to_node");
                 int iElevUs = IndexOf(headers, "ELEVATION_US", "Elevation US");
                 int iElevDs = IndexOf(headers, "ELEVATION_DS", "Elevation DS");
                 int iRough = IndexOf(headers, "ROUGHNESS", "Roughness");
@@ -191,7 +195,7 @@ namespace C3DPlugin
 
                 while (!reader.EndOfStream)
                 {
-                    var line = reader.ReadLine();
+                    var line = ReadCsvRow(reader, csvPath);
                     if (string.IsNullOrWhiteSpace(line)) continue;
 
                     var cols = SplitCsvLine(line);
@@ -237,10 +241,64 @@ namespace C3DPlugin
             return records;
         }
 
+        /// <summary>Reads one CSV row, which spans several lines if a quoted field contains line breaks.</summary>
+        private static string ReadCsvRow(StreamReader reader, string csvPath)
+        {
+            string row = reader.ReadLine() ?? "";
+            string start = row;
+            while (!TrySplitCsv(row, out _))
+            {
+                var more = reader.ReadLine();
+                if (more == null)
+                    throw new InvalidDataException(
+                        $"CSV '{Path.GetFileName(csvPath)}' has a quote that is never closed, in the row starting: {start}");
+                row += "\n" + more;
+            }
+            return row;
+        }
+
         private static string[] SplitCsvLine(string line)
         {
-            // Simple split; adjust if WSPro exports quoted commas.
-            return line.Split(',');
+            TrySplitCsv(line, out var fields);
+            return fields;
+        }
+
+        /// <summary>
+        /// Splits a CSV row, honouring quoted fields and doubled quotes. A quote only opens a field at its
+        /// start, so text such as 6" pipe is kept as it is. Returns false if a quoted field is still open.
+        /// </summary>
+        private static bool TrySplitCsv(string row, out string[] fields)
+        {
+            var result = new List<string>();
+            var field = new System.Text.StringBuilder();
+            bool quoted = false;
+            for (int i = 0; i < row.Length; i++)
+            {
+                char c = row[i];
+                if (quoted)
+                {
+                    if (c != '"') field.Append(c);
+                    else if (i + 1 < row.Length && row[i + 1] == '"') { field.Append('"'); i++; }
+                    else quoted = false;
+                }
+                else if (c == ',')
+                {
+                    result.Add(field.ToString());
+                    field.Clear();
+                }
+                else if (c == '"' && string.IsNullOrWhiteSpace(field.ToString()))
+                {
+                    field.Clear();
+                    quoted = true;
+                }
+                else
+                {
+                    field.Append(c);
+                }
+            }
+            result.Add(field.ToString());
+            fields = result.ToArray();
+            return !quoted;
         }
 
         private static int IndexOf(string[] headers, params string[] candidates)
@@ -264,12 +322,16 @@ namespace C3DPlugin
             return Normalize(cols[index]);
         }
 
-        private static double GetDouble(string[] cols, int index)
+        private static double GetDouble(string[] cols, int index) =>
+            TryGetDouble(cols, index, out double v) ? v : 0.0;
+
+        private static bool TryGetDouble(string[] cols, int index, out double value)
         {
-            var s = GetString(cols, index);
-            if (double.TryParse(s, NumberStyles.Any, CultureInfo.InvariantCulture, out var v))
-                return v;
-            return 0.0;
+            if (double.TryParse(GetString(cols, index), NumberStyles.Any, CultureInfo.InvariantCulture, out value) &&
+                double.IsFinite(value))
+                return true;
+            value = 0.0;
+            return false;
         }
 
         private static void RequireColumns(string csvPath, string[] headers, params (string label, int index)[] required)
@@ -284,14 +346,6 @@ namespace C3DPlugin
                 $"Headers found: {headerDump}");
         }
 
-        private static string Normalize(string s)
-        {
-            if (s == null) return string.Empty;
-            var t = s.Trim();
-            if (t.Length >= 2 && t[0] == '"' && t[^1] == '"')
-                t = t.Substring(1, t.Length - 2);
-            return t.Trim();
-        }
+        private static string Normalize(string s) => (s ?? string.Empty).Trim();
     }
 }
-
