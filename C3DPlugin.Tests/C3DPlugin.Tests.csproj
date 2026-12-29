@@ -9,7 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- Only files without Autodesk types, so the tests run without Civil 3D. -->
-    <Compile Include="..\C3DPlugin\NetworkIdentity.cs;..\C3DPlugin\PipeRules.cs;..\C3DPlugin\WsproModels.cs;..\C3DPlugin\WsproCsvRecord.cs;..\C3DPlugin\CsvWriter.cs;..\C3DPlugin\EpanetWriter.cs" LinkBase="Plugin" />
+    <Compile Include="..\C3DPlugin\NetworkIdentity.cs;..\C3DPlugin\PipeRules.cs;..\C3DPlugin\WsproModels.cs;..\C3DPlugin\WsproCsvRecord.cs;..\C3DPlugin\CsvWriter.cs;..\C3DPlugin\EpanetWriter.cs;..\C3DPlugin\EpanetReader.cs" LinkBase="Plugin" />
     <None Include="..\Pipe_Export_2.csv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>

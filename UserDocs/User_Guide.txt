@@ -1,5 +1,5 @@
 WS PRO PLUGIN FOR CIVIL 3D 2026 - USER GUIDE
-Version 1.3.0
+Version 1.4.2
 ===============================================================
 
 CONTENTS
@@ -13,6 +13,7 @@ CONTENTS
   8. Messages and problems
   9. Commands
  10. Uninstall
+ 11. Import an EPANET file
 
 
 1. INSTALL
@@ -66,7 +67,7 @@ Check these before you import:
 ---------------------------------------------------------------
 1. Open a drawing that has a pressure parts list. For a new drawing,
    use the template "_Autodesk Civil 3D (Metric) NCS.dwt".
-2. Go to the WS Pro tab and click Import Network.
+2. Go to the WS Pro tab and click Import CSV.
 3. Select the NODES CSV.
 4. Select the PIPES CSV.
 5. If the drawing has more than one pressure network, choose which
@@ -96,7 +97,7 @@ results are listed under "No Data For".
 
 5. UPDATE A NETWORK THAT IS ALREADY DRAWN
 ---------------------------------------------------------------
-Click Import Network again and select the new CSV files.
+Click Import CSV again and select the new CSV files.
 
 - Pipes that are already drawn get the new WS Pro results.
 - Pipes that are new in the CSV are added.
@@ -107,7 +108,7 @@ Click Import Network again and select the new CSV files.
 
 6. EXPORT A NETWORK
 ---------------------------------------------------------------
-1. Go to the WS Pro tab and click Export Network.
+1. Go to the WS Pro tab and click Export CSV + INP.
 2. If the drawing has more than one pressure network, choose one.
 3. Select the output folder.
 4. Read the summary, then click OK.
@@ -138,7 +139,7 @@ The network is one line of pipes about 45 m long:
 
 TEST A - IMPORT
 1. Create a drawing from "_Autodesk Civil 3D (Metric) NCS.dwt".
-2. Click Import Network. Select the nodes file, then the pipes file.
+2. Click Import CSV. Select the nodes file, then the pipes file.
 3. The summary should show:
      Pipes in CSV: 9
      Pipes created: 9
@@ -158,7 +159,7 @@ Import the same two files again. The summary should show:
      Fittings created: 0
 
 TEST D - EXPORT
-1. Click Export Network and select an empty folder.
+1. Click Export CSV + INP and select an empty folder.
 2. The summary should show 9 pipes, 8 fittings and two files.
 3. A note that the EPANET file has no reservoir is expected with this
    data.
@@ -210,6 +211,20 @@ or earlier
   Those fittings are not connected to the pipes. The exported data is
   correct. To connect them, import into a new drawing.
 
+"Pipes drawn with the nearest size in the parts list, please check"
+  The parts list does not have the size in the EPANET file. Add the
+  size to the parts list and import into a new network, or change the
+  pipes by hand.
+
+"Parts of the network with no reservoir or tank"
+  EPANET cannot calculate a part that has no water source. This is
+  normal if the original file had pumps or valves, because they are
+  not imported.
+
+"This drawing is in feet"
+  Lengths, levels and coordinates in the exported CSV are in feet.
+  Choose the same units when you import it into WS Pro.
+
 "Pipes whose material differs from the CSV"
   The parts list has the size, but not in that material.
 
@@ -231,6 +246,7 @@ For more detail on any message, press F2 to open the command history.
 You can type these instead of using the ribbon:
 
   WSPRO_IMPORT_PRESSURE   Import a network
+  WSPRO_IMPORT_EPANET     Import an EPANET .inp file
   WSPRO_EXPORT_PRESSURE   Export a network
   WSPRO_DIAG_PARTS        List the pipe and fitting sizes available
 
@@ -245,3 +261,44 @@ FILEDIA to 1. The ribbon buttons always open a window.
 3. Find "WS Pro Plugin for Civil 3D 2026" and choose Uninstall.
 
 Your drawings and the pipes in them are not changed.
+
+
+11. IMPORT AN EPANET FILE
+---------------------------------------------------------------
+1. Open a drawing that has a pressure parts list. For a file in US
+   units you can use "_Autodesk Civil 3D (Imperial) NCS.dwt".
+2. Go to the WS Pro tab and click Import INP.
+3. Select the .inp file.
+4. If the drawing already has a pressure network, choose whether to
+   update it or create a new one. The new one gets the file's name.
+5. Fill in the options:
+     Material   EPANET files do not include it. Leave "Any" to choose
+                parts by size only.
+     Depth      EPANET elevations are often ground level. Enter how
+                far below them the pipe centre lies, or leave 0.
+     Sizes      If sizes are missing from the parts list, choose
+                whether to draw them with the nearest size or skip
+                them.
+6. Click Import, then read the summary. The bar at the bottom of
+   Civil 3D shows progress. A large file can take a few minutes.
+
+What you get:
+- Pressure pipes and connected fittings, as with the CSV import.
+- EPANET pipe IDs, node IDs, true lengths, roughness and open/closed
+  status, stored on each pipe.
+- Inches and feet are converted to suit the drawing.
+
+Things to know:
+- Sizes. The standard templates have only 150, 250, 300 and 400 mm
+  pipes (6, 10, 12 and 16 in). Add your sizes to the parts list
+  before importing to get the correct pipes.
+- Sketch maps. Many EPANET files are drawn as a diagram without real
+  coordinates. The plugin enlarges these so that pipes are about the
+  right length, and tells you in the summary. The positions are not
+  real.
+- Pumps and valves are listed in the summary but not drawn. Demands
+  are not imported.
+- Results are not included, because an .inp file does not contain
+  them. Results already stored on pipes are kept.
+- Exporting writes the size that is drawn. If you used the nearest
+  size, the exported diameter is different from the original file.

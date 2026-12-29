@@ -63,6 +63,7 @@ namespace C3DPlugin
 
         // Kept on the pipe in the drawing, not in the CSV columns.
         // The Stored values are blank for a pipe that never came from WS Pro.
+        public string EpanetId { get; set; } = "";    // link ID in the .inp file it came from
         public string UsNodeType { get; set; } = "";
         public string DsNodeType { get; set; } = "";
         public string StoredUsId { get; set; } = "";

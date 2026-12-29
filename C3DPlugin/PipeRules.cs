@@ -146,16 +146,16 @@ namespace C3DPlugin
     public static class DiameterRule
     {
         /// <summary>
-        /// Nominal diameter in mm. Civil 3D can give the nominal size in mm, inches or metres, so the
+        /// Nominal diameter in mm. Civil 3D can give the nominal size in mm, inches or drawing units, so the
         /// measured inner diameter decides which. Falls back to the inner diameter if none fits.
         /// </summary>
-        public static double ToMm(double nominal, double inner)
+        public static double ToMm(double nominal, double inner, double drawingUnitMm = 1000)
         {
-            double innerMm = inner < 10 ? inner * 1000 : inner;
+            double innerMm = inner < 10 ? inner * drawingUnitMm : inner;
             if (nominal <= 0) return innerMm;
-            if (innerMm <= 0) return nominal < 10 ? nominal * 1000 : nominal;
+            if (innerMm <= 0) return nominal < 10 ? nominal * drawingUnitMm : nominal;
 
-            double best = new[] { 1.0, 25.4, 1000.0 }.Select(f => nominal * f).OrderBy(mm => Math.Abs(mm - innerMm)).First();
+            double best = new[] { 1.0, 25.4, drawingUnitMm }.Select(f => nominal * f).OrderBy(mm => Math.Abs(mm - innerMm)).First();
             return Math.Abs(best - innerMm) <= 0.25 * innerMm ? best : innerMm;
         }
     }

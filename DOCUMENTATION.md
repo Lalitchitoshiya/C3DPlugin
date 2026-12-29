@@ -40,7 +40,7 @@ This plugin enables engineers to seamlessly exchange pressure pipe network data 
 |--------|-------|
 | Total Lines of Code | 5,260 |
 | Source Files | 12 C# files |
-| Commands | 4 WSPro commands |
+| Commands | 5 WSPro commands |
 | Target Platform | AutoCAD Civil 3D 2026 (x64) |
 | Framework | .NET 8.0 Windows |
 
@@ -128,6 +128,17 @@ Skipping fitting placement — using existing fittings from network.
 ```
 
 ---
+
+### WSPRO_IMPORT_EPANET
+
+Imports an EPANET `.inp` file. `EpanetReader` turns it into the same `NetworkFile` that the CSV import uses, so drawing, matching and fittings are shared (`WsproImporter.ImportNetwork(ed, file, networkId)`).
+
+- **Units:** the flow unit in `[OPTIONS]` decides between US and metric. Lengths and levels are converted to drawing units, diameters to mm.
+- **Coordinates:** EPANET does not state their unit. The median of pipe length / drawn length decides: feet, metres, or a sketch that is enlarged to match the pipe lengths.
+- **Reservoirs:** drawn at the level of the next node. The water level is kept in the node type, such as `Reservoir (head 67.06)`, and written back on export.
+- **Shared positions:** nodes in the same place, such as both sides of a pump, are marked `(separate)` so that export does not join them.
+- **Options:** material, depth and missing sizes are asked by `EpanetOptions`.
+- **Not imported:** pumps, valves, demands, patterns, controls.
 
 ### WSPRO_EXPORT_PRESSURE
 
@@ -304,7 +315,7 @@ Manages AEC Property Sets for displaying WSPro simulation results in the Propert
 | `AttachAndPopulate(entityId, defId, tr, record)` | Attaches PropertySet to pipe + writes values |
 | `ReadValues(entityId, tr, record)` | Reads PropertySet values for export round-trip |
 
-**Property Set: "WSPro Simulation Results" (24 properties)**
+**Property Set: "WSPro Simulation Results" (25 properties)**
 
 | Property | Type | CSV Column |
 |----------|------|------------|
@@ -328,6 +339,7 @@ Manages AEC Property Sets for displaying WSPro simulation results in the Propert
 | WS Pro Length | Text | LENGTH |
 | Drawn Length At Import | Text | (none; detects a redrawn pipe) |
 | Pipe Status | Text | PIPE_STATUS |
+| EPANET ID | Text | (none; pipe ID in the imported .inp file) |
 | Segment | Text | (none; position within a pipe that has bends, such as 2/3) |
 | No Data For | Text | (none; results that were blank in the CSV, which the number fields show as 0) |
 

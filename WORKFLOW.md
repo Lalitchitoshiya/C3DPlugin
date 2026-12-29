@@ -18,6 +18,8 @@ PropertySetManager.cs ─ Creates/reads/writes simulation data on pipes (Propert
 PluginExtension.cs ─── Plugin lifecycle (adds the ribbon tab on load)
 NetworkIdentity.cs ── Matches CSV rows to drawn pipes, keeps node IDs and lengths
 PipeRules.cs ──────── Bends, segments, nominal sizes and material codes
+EpanetReader.cs ───── Reads EPANET .inp files (units, coordinates, bends)
+EpanetOptions.cs ──── Asks for material, depth and missing sizes
 NetworkPicker.cs ──── Asks which network to use when there are several
 RibbonUi.cs ───────── "WS Pro" ribbon tab with Import / Export buttons
 OperationResult.cs ── Import / export summary shown to the user
@@ -215,7 +217,7 @@ USER types WSPRO_IMPORT_PRESSURE
 │  │                                                        │  │
 │  │  → Loads AecPropDataMgd.dll (explicit Assembly.LoadFrom)│ │
 │  │  → Creates "WSPro Simulation Results" definition       │  │
-│  │    with 24 properties (Max Pressure, Surge Max, etc.)  │  │
+│  │    with 25 properties (Max Pressure, Surge Max, etc.)  │  │
 │  │  → Stores in AEC_PROPERTY_SET_DEFS dictionary          │  │
 │  │  → Returns: propSetDefId                               │  │
 │  └────────────────────────────────────────────────────────┘  │
@@ -275,7 +277,7 @@ USER types WSPRO_IMPORT_PRESSURE
 │  │  │  │  PropertySet.SetAt(3, 48.59)   Surge Max     │   │  │
 │  │  │  │  PropertySet.SetAt(4, 26.86)   Surge Min     │   │  │
 │  │  │  │  PropertySet.SetAt(5, "PN16")  Pres Class    │   │  │
-│  │  │  │  ... (24 properties total)                   │   │  │
+│  │  │  │  ... (25 properties total)                   │   │  │
 │  │  │  └──────────────────────────────────────────────┘   │  │
 │  │  │                                                     │  │
 │  │  │  Track node connections (for fitting placement)     │  │
