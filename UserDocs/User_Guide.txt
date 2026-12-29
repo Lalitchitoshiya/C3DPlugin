@@ -1,5 +1,5 @@
 WS PRO PLUGIN FOR CIVIL 3D 2026 - USER GUIDE
-Version 1.2.0
+Version 1.3.0
 ===============================================================
 
 CONTENTS
@@ -87,6 +87,9 @@ closest size in any material.
 3. Open the Extended Data tab.
 4. Look for "WSPro Simulation Results".
 
+Pressures are shown in the units they were exported in. WS Pro's own
+unit is metres (m), so 5 means 5 m, which is about 0.5 bar.
+
 A result that was blank in WS Pro shows as 0. The names of those
 results are listed under "No Data For".
 
@@ -156,9 +159,9 @@ Import the same two files again. The summary should show:
 
 TEST D - EXPORT
 1. Click Export Network and select an empty folder.
-2. The summary should show 9 pipes and two files.
-3. "Fittings: 0" and a note that the EPANET file has no reservoir are
-   both expected with this data.
+2. The summary should show 9 pipes, 8 fittings and two files.
+3. A note that the EPANET file has no reservoir is expected with this
+   data.
 
 TEST E - EPANET FILE WITH A RESERVOIR (OPTIONAL)
 1. Make a copy of demo_node_12.CSV and open the copy.
@@ -196,6 +199,16 @@ The installer says an older version is installed for all users
   The pipes are correct, but the parts list has no suitable elbow,
   tee or cross. Add the fittings to the parts list before importing
   into a new drawing, or place them by hand.
+
+"Fittings not connected to all their pipes, please check"
+  The pipes meet at an angle the fitting does not suit, or a pipe is
+  shorter than the fitting. The pipes and exported data are correct.
+  Replace or adjust the fitting by hand.
+
+The export shows "Fittings: 0" for a network drawn by version 1.2.0
+or earlier
+  Those fittings are not connected to the pipes. The exported data is
+  correct. To connect them, import into a new drawing.
 
 "Pipes whose material differs from the CSV"
   The parts list has the size, but not in that material.

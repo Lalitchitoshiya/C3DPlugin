@@ -128,4 +128,23 @@ public class NodeFileTests : IDisposable
         EpanetWriter.Write(_file, new List<WsproCsvRecord> { r });
         Assert.Contains(File.ReadAllLines(_file), l => l.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).SequenceEqual(new[] { "1_2", "5.0000", "6.0000" }));
     }
+
+    [Fact]
+    public void Tee_run_goes_on_the_first_two_ports()
+    {
+        var order = FittingPorts.Orders(new[] { (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (1.0, 0.05, 0.0) });
+        Assert.Equal(new[] { 0, 2, 1 }, Assert.Single(order));
+    }
+
+    [Fact]
+    public void Cross_tries_opposite_pairs_then_round_the_fitting()
+    {
+        var orders = FittingPorts.Orders(new[] { (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (-1.0, 0.0, 0.0), (0.0, -1.0, 0.0) });
+        Assert.Equal(new[] { 0, 2, 1, 3 }, orders[0]);
+        Assert.Equal(new[] { 0, 1, 2, 3 }, orders[1]);
+    }
+
+    [Fact]
+    public void Elbow_keeps_the_pipe_order() =>
+        Assert.Equal(new[] { 0, 1 }, Assert.Single(FittingPorts.Orders(new[] { (1.0, 0.0, 0.0), (0.0, 1.0, 0.0) })));
 }

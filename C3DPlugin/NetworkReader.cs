@@ -139,8 +139,9 @@ namespace C3DPlugin
                 catch { }
             }
 
-            fittingCount = fittingNodes.Count;
-            ed.WriteMessage($"\nFound {rawPipes.Count} pipes, {fittingCount} fittings as nodes.");
+            // Includes the fittings at bends, which are not nodes.
+            fittingCount = drawnPipes.SelectMany(p => new[] { p.StartFittingId, p.EndFittingId }).Where(id => !id.IsNull).Distinct().Count();
+            ed.WriteMessage($"\nFound {rawPipes.Count} pipes, {fittingCount} connected fittings.");
 
             int NodeAt(ObjectId fittingId, Point3d pipeEnd)
             {
@@ -277,33 +278,9 @@ namespace C3DPlugin
                     PropertyExtractor.TryGetDouble(pipeObj, "NominalDiameter", out double nominal);
                     string material = PropertyExtractor.GetMaterialCode(pipeObj, tr);
 
-                    double finalLen = GetDrawnLength(pipeObj, startPt, endPt);
+                    double finalLen = GetDrawnLength(pipeObj, tr, startPt, endPt);
 
-                    // Get fitting IDs at each end
-                    ObjectId startFitId = ObjectId.Null;
-                    ObjectId endFitId = ObjectId.Null;
-                    try
-                    {
-                        if (PropertyExtractor.TryGetString(pipeObj, "StartFittingId", out var sfStr)) { }
-                        var sfProp = pipeObj.GetType().GetProperty("StartFittingId", BindingFlags.Instance | BindingFlags.Public);
-                        if (sfProp != null) { var v = sfProp.GetValue(pipeObj, null); if (v is ObjectId oid) startFitId = oid; }
-
-                        var efProp = pipeObj.GetType().GetProperty("EndFittingId", BindingFlags.Instance | BindingFlags.Public);
-                        if (efProp != null) { var v = efProp.GetValue(pipeObj, null); if (v is ObjectId oid) endFitId = oid; }
-
-                        // Also try StartPartId / EndPartId as fallback
-                        if (startFitId.IsNull)
-                        {
-                            var spProp = pipeObj.GetType().GetProperty("StartPartId", BindingFlags.Instance | BindingFlags.Public);
-                            if (spProp != null) { var v = spProp.GetValue(pipeObj, null); if (v is ObjectId oid && !oid.IsNull) startFitId = oid; }
-                        }
-                        if (endFitId.IsNull)
-                        {
-                            var epProp = pipeObj.GetType().GetProperty("EndPartId", BindingFlags.Instance | BindingFlags.Public);
-                            if (epProp != null) { var v = epProp.GetValue(pipeObj, null); if (v is ObjectId oid && !oid.IsNull) endFitId = oid; }
-                        }
-                    }
-                    catch { }
+                    GetFittingIds(pipeObj, out var startFitId, out var endFitId);
 
                     pipes.Add(new RawPipe
                     {
@@ -324,12 +301,47 @@ namespace C3DPlugin
             return pipes;
         }
 
-        /// <summary>Drawn length, centre to centre of the fittings where Civil 3D provides it.</summary>
-        public static double GetDrawnLength(DBObject pipe, Point3d start, Point3d end)
+        /// <summary>
+        /// Drawn length between the nodes. Civil 3D trims a pipe where it meets a fitting, and even
+        /// Length2DCenterToCenter stops at the trimmed ends, so the part inside the fittings is added.
+        /// </summary>
+        public static double GetDrawnLength(DBObject pipe, Transaction tr, Point3d start, Point3d end)
         {
-            if (PropertyExtractor.TryGetDouble(pipe, "Length2DCenterToCenter", out double centers) && centers > 0)
-                return centers;
-            return PropertyExtractor.TryGetLength(pipe, out double len) ? len : start.DistanceTo(end);
+            double length = PropertyExtractor.TryGetDouble(pipe, "Length2DCenterToCenter", out double trimmed) && trimmed > 0
+                ? trimmed
+                : PropertyExtractor.TryGetLength(pipe, out double len) ? len : start.DistanceTo(end);
+
+            GetFittingIds(pipe, out var startFitting, out var endFitting);
+            return length + InsideFitting(startFitting, start) + InsideFitting(endFitting, end);
+
+            double InsideFitting(ObjectId fittingId, Point3d pipeEnd)
+            {
+                try
+                {
+                    return !fittingId.IsNull && PropertyExtractor.TryGetPosition(tr.GetObject(fittingId, OpenMode.ForRead), out var center)
+                        ? Distance2D(pipeEnd, center) : 0;
+                }
+                catch { return 0; }
+            }
+        }
+
+        private static void GetFittingIds(DBObject pipe, out ObjectId start, out ObjectId end)
+        {
+            start = Read("StartFittingId", "StartPartId");
+            end = Read("EndFittingId", "EndPartId");
+
+            ObjectId Read(params string[] names)
+            {
+                foreach (string name in names)
+                {
+                    try
+                    {
+                        if (pipe.GetType().GetProperty(name)?.GetValue(pipe, null) is ObjectId id && !id.IsNull) return id;
+                    }
+                    catch { }
+                }
+                return ObjectId.Null;
+            }
         }
 
         private static double Distance2D(Point3d a, Point3d b)
